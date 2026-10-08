@@ -1,0 +1,23 @@
+# Local planning notes
+plan.md
+
+# Build output
+/joseki
+*.exe
+*.test
+*.out
+/dist/
+
+# Local env files
+.env
+.env.*
+
+# Go workspace files (local setup only)
+go.work
+go.work.sum
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
