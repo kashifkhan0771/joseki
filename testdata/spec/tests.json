@@ -1,0 +1,13 @@
+[
+  {"name": "defined undefined", "template": "{{ x is defined }} {{ nope is defined }} {{ nope is undefined }}", "data": {"x": null}, "output": "true false true"},
+  {"name": "none", "template": "{{ x is none }} {{ nope is none }} {{ 0 is none }}", "data": {"x": null}, "output": "true false false"},
+  {"name": "booleans", "template": "{{ true is boolean }} {{ 1 is boolean }} {{ true is true }} {{ 1 is true }} {{ false is false }}", "output": "true false true false true"},
+  {"name": "numbers", "template": "{{ 1 is number }} {{ 1.5 is number }} {{ '1' is number }} {{ 1 is integer }} {{ 1.0 is integer }} {{ 1.0 is float }}", "output": "true true false true false true"},
+  {"name": "string mapping sequence", "template": "{{ 'a' is string }} {{ {} is mapping }} {{ [] is mapping }} {{ [] is sequence }} {{ 'a' is sequence }}", "output": "true true false true true"},
+  {"name": "iterable", "template": "{{ [] is iterable }} {{ 'a' is iterable }} {{ 1 is iterable }} {{ nope is iterable }}", "output": "true true false false"},
+  {"name": "even odd", "template": "{{ 4 is even }} {{ 4 is odd }} {{ -3 is odd }} {{ 0 is even }}", "output": "true false true true"},
+  {"name": "divisibleby", "template": "{{ 9 is divisibleby(3) }} {{ 10 is divisibleby(3) }}", "output": "true false"},
+  {"name": "lower upper", "template": "{{ 'abc' is lower }} {{ 'aBc' is lower }} {{ 'ABC' is upper }}", "output": "true false true"},
+  {"name": "is not", "template": "{{ 3 is not even }} {{ x is not none }}", "data": {"x": 1}, "output": "true true"},
+  {"name": "not before test", "template": "{{ not 3 is even }}", "output": "true"}
+]

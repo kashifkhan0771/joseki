@@ -252,3 +252,27 @@ func FuzzRender(f *testing.F) {
 		page.Render(ctx, discard{}, data)
 	})
 }
+
+func TestRenderFromManyGoroutines(t *testing.T) {
+	page, err := New().FromString("{% for x in items %}{% set y = x * 2 %}{{ y }}{% endfor %}")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// render the same template from many goroutines at once;
+	// run with -race to catch shared state
+	results := make(chan string, 20)
+	for i := range 20 {
+		go func() {
+			text, _ := page.RenderString(context.Background(), map[string]any{"items": []int{i, i}})
+			results <- text
+		}()
+	}
+	seen := map[string]bool{}
+	for range 20 {
+		seen[<-results] = true
+	}
+	if len(seen) != 20 {
+		t.Errorf("expected 20 different results, got %d", len(seen))
+	}
+}

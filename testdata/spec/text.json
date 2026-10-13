@@ -1,0 +1,21 @@
+[
+  {"name": "empty template", "template": "", "output": ""},
+  {"name": "plain text", "template": "Hello, world!", "output": "Hello, world!"},
+  {"name": "newlines are kept", "template": "a\n\nb\n", "output": "a\n\nb\n"},
+  {"name": "lone braces are text", "template": "a { b } c }} d %}", "output": "a { b } c }} d %}"},
+  {"name": "comment is removed", "template": "a{# note #}b", "output": "ab"},
+  {"name": "comment over lines", "template": "a{# one\ntwo {{ x }} #}b", "output": "ab"},
+  {"name": "comment with tags inside", "template": "{# {% if %} #}ok", "output": "ok"},
+
+  {"name": "trim before print", "template": "a  \n  {{- 'b' }}", "output": "ab"},
+  {"name": "trim after print", "template": "{{ 'a' -}}  \n  b", "output": "ab"},
+  {"name": "trim both sides of tag", "template": "<ul>\n  {%- for x in [1, 2] -%}\n  <li>{{ x }}</li>\n  {%- endfor -%}\n</ul>", "output": "<ul><li>1</li><li>2</li></ul>"},
+  {"name": "trim around comment", "template": "a \n {#- note -#} \n b", "output": "ab"},
+  {"name": "no trim keeps spaces", "template": "a {{ 'b' }} c", "output": "a b c"},
+  {"name": "trim only touches whitespace", "template": "a. {{- 'b' -}} .c", "output": "a.b.c"},
+
+  {"name": "raw block", "template": "{% raw %}{{ x }} {% if %}{% endraw %}", "output": "{{ x }} {% if %}"},
+  {"name": "raw keeps spaces", "template": "{% raw %} {{ x }} {% endraw %}", "output": " {{ x }} "},
+  {"name": "raw with trim", "template": "a {%- raw -%} {{ x }} {%- endraw -%} b", "output": "a{{ x }}b"},
+  {"name": "empty raw", "template": "a{% raw %}{% endraw %}b", "output": "ab"}
+]

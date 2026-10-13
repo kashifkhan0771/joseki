@@ -1,0 +1,28 @@
+[
+  {"name": "list", "template": "{% for x in items %}{{ x }},{% endfor %}", "data": {"items": [1, 2, 3]}, "output": "1,2,3,"},
+  {"name": "string gives characters", "template": "{% for c in 'héy' %}{{ c }}.{% endfor %}", "output": "h.é.y."},
+  {"name": "map gives sorted keys", "template": "{% for k in m %}{{ k }}{% endfor %}", "data": {"m": {"b": 1, "a": 2, "c": 3}}, "output": "abc"},
+  {"name": "map key and value", "template": "{% for k, v in m %}{{ k }}={{ v }};{% endfor %}", "data": {"m": {"b": 1, "a": 2}}, "output": "a=2;b=1;"},
+  {"name": "list of pairs", "template": "{% for a, b in [[1, 'x'], [2, 'y']] %}{{ a }}{{ b }}{% endfor %}", "output": "1x2y"},
+  {"name": "else when empty", "template": "{% for x in [] %}x{% else %}empty{% endfor %}", "output": "empty"},
+  {"name": "else when missing", "template": "{% for x in nope %}x{% else %}empty{% endfor %}", "output": "empty"},
+  {"name": "else skipped when not empty", "template": "{% for x in [1] %}x{% else %}empty{% endfor %}", "output": "x"},
+
+  {"name": "loop index", "template": "{% for x in 'abc' %}{{ loop.index }}{{ loop.index0 }} {% endfor %}", "output": "10 21 32 "},
+  {"name": "loop revindex", "template": "{% for x in 'abc' %}{{ loop.revindex }}{{ loop.revindex0 }} {% endfor %}", "output": "32 21 10 "},
+  {"name": "loop first last", "template": "{% for x in 'abc' %}{% if loop.first %}[{% endif %}{{ x }}{% if loop.last %}]{% else %},{% endif %}{% endfor %}", "output": "[a,b,c]"},
+  {"name": "loop length", "template": "{% for x in 'abc' %}{{ loop.length }}{% endfor %}", "output": "333"},
+  {"name": "loop cycle", "template": "{% for x in 'abcde' %}{{ loop.cycle('o', 'e') }}{% endfor %}", "output": "oeoeo"},
+  {"name": "loop previtem nextitem", "template": "{% for x in 'abc' %}({{ loop.previtem }}{{ x }}{{ loop.nextitem }}){% endfor %}", "output": "(ab)(abc)(bc)"},
+
+  {"name": "filter", "template": "{% for x in items if x is odd %}{{ x }}{% endfor %}", "data": {"items": [1, 2, 3, 4, 5]}, "output": "135"},
+  {"name": "filter counts kept items", "template": "{% for x in items if x > 2 %}{{ loop.index }}/{{ loop.length }} {% endfor %}", "data": {"items": [1, 2, 3, 4]}, "output": "1/2 2/2 "},
+  {"name": "filter to nothing runs else", "template": "{% for x in [1, 2] if x > 5 %}x{% else %}none{% endfor %}", "output": "none"},
+  {"name": "filter on map", "template": "{% for k, v in m if v > 1 %}{{ k }}{% endfor %}", "data": {"m": {"a": 1, "b": 2, "c": 3}}, "output": "bc"},
+
+  {"name": "nested loops", "template": "{% for row in grid %}{% for cell in row %}{{ cell }}{% endfor %};{% endfor %}", "data": {"grid": [[1, 2], [3, 4]]}, "output": "12;34;"},
+  {"name": "inner loop hides outer loop", "template": "{% for a in 'xy' %}{% for b in 'abc' %}{{ loop.index }}{% endfor %}{{ loop.index }} {% endfor %}", "output": "1231 1232 "},
+  {"name": "outer name in inner loop", "template": "{% for a in 'xy' %}{% for b in '12' %}{{ a }}{{ b }} {% endfor %}{% endfor %}", "output": "x1 x2 y1 y2 "},
+  {"name": "loop name is gone after loop", "template": "{% for x in [1] %}{% endfor %}[{{ x }}]", "output": "[]"},
+  {"name": "loop list from expression", "template": "{% for x in items | sort | reverse %}{{ x }}{% endfor %}", "data": {"items": [2, 3, 1]}, "output": "321"}
+]

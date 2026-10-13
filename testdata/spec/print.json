@@ -1,0 +1,53 @@
+[
+  {"name": "variable", "template": "{{ name }}", "data": {"name": "Ann"}, "output": "Ann"},
+  {"name": "integer", "template": "{{ 42 }} {{ -7 }}", "output": "42 -7"},
+  {"name": "float", "template": "{{ 2.5 }} {{ 3.0 }} {{ 0.1 + 0.2 }}", "output": "2.5 3.0 0.30000000000000004"},
+  {"name": "float from data", "template": "{{ price }}", "data": {"price": 4.0}, "output": "4.0"},
+  {"name": "string escapes", "template": "{{ 'it\\'s' }} {{ \"a\\tb\" }} {{ 'a\\nb' }}", "output": "it's a\tb a\nb"},
+  {"name": "booleans", "template": "{{ true }} {{ False }}", "output": "true false"},
+  {"name": "none prints empty", "template": "[{{ none }}][{{ None }}][{{ nothing }}]", "data": {"nothing": null}, "output": "[][][]"},
+  {"name": "missing prints empty", "template": "[{{ nope }}][{{ nope.deep[0].er }}]", "output": "[][]"},
+  {"name": "list prints Go style", "template": "{{ [1, 'a', 2.5] }}", "output": "[1 a 2.5]"},
+
+  {"name": "attribute", "template": "{{ user.name }}", "data": {"user": {"name": "Ann"}}, "output": "Ann"},
+  {"name": "nested attribute", "template": "{{ a.b.c }}", "data": {"a": {"b": {"c": "deep"}}}, "output": "deep"},
+  {"name": "string index key", "template": "{{ user['name'] }}", "data": {"user": {"name": "Ann"}}, "output": "Ann"},
+  {"name": "list index", "template": "{{ items[0] }} {{ items.1 }} {{ items[-1] }}", "data": {"items": ["a", "b", "c"]}, "output": "a b c"},
+  {"name": "index out of range is missing", "template": "[{{ items[9] }}]", "data": {"items": ["a"]}, "output": "[]"},
+  {"name": "string index", "template": "{{ 'héllo'[1] }}", "output": "é"},
+  {"name": "slices", "template": "{{ items[1:3] }} {{ items[:2] }} {{ items[2:] }} {{ items[-2:] }}", "data": {"items": [1, 2, 3, 4]}, "output": "[2 3] [1 2] [3 4] [3 4]"},
+  {"name": "string slice", "template": "{{ 'héllo'[1:4] }}", "output": "éll"},
+  {"name": "variable as index", "template": "{{ items[i] }}", "data": {"items": ["a", "b"], "i": 1}, "output": "b"},
+
+  {"name": "add subtract multiply", "template": "{{ 1 + 2 }} {{ 5 - 7 }} {{ 3 * 4 }}", "output": "3 -2 12"},
+  {"name": "divide gives float", "template": "{{ 10 / 4 }} {{ 4 / 2 }}", "output": "2.5 2.0"},
+  {"name": "floor divide", "template": "{{ 7 // 2 }} {{ -7 // 2 }} {{ 7.5 // 2 }}", "output": "3 -4 3.0"},
+  {"name": "modulo", "template": "{{ 7 % 3 }} {{ -7 % 3 }} {{ 7 % -3 }} {{ 5.5 % 2 }}", "output": "1 2 -2 1.5"},
+  {"name": "power", "template": "{{ 2 ** 10 }} {{ 2 ** -1 }} {{ 2.0 ** 2 }}", "output": "1024 0.5 4.0"},
+  {"name": "mixed int and float", "template": "{{ 1 + 0.5 }}", "output": "1.5"},
+  {"name": "precedence", "template": "{{ 1 + 2 * 3 }} {{ (1 + 2) * 3 }} {{ 2 * 3 ** 2 }}", "output": "7 9 18"},
+  {"name": "unary", "template": "{{ -x }} {{ +x }} {{ --x }}", "data": {"x": 3}, "output": "-3 3 3"},
+
+  {"name": "join with tilde", "template": "{{ 'a' ~ 1 ~ true ~ none }}", "output": "a1true"},
+  {"name": "add strings", "template": "{{ 'a' + 'b' }}", "output": "ab"},
+  {"name": "repeat string", "template": "{{ 'ab' * 3 }} {{ 2 * 'x' }}", "output": "ababab xx"},
+  {"name": "add lists", "template": "{{ [1, 2] + [3] }}", "output": "[1 2 3]"},
+
+  {"name": "compare numbers", "template": "{{ 1 < 2 }} {{ 2 <= 2 }} {{ 3 > 4 }} {{ 1 >= 1.0 }}", "output": "true true false true"},
+  {"name": "compare strings", "template": "{{ 'a' < 'b' }} {{ 'b' > 'a' }}", "output": "true true"},
+  {"name": "equality", "template": "{{ 1 == 1.0 }} {{ 'a' == 'a' }} {{ 1 != '1' }} {{ none == none }} {{ nope == none }}", "output": "true true true true false"},
+  {"name": "list equality", "template": "{{ [1, 2] == items }} {{ [1] == items }}", "data": {"items": [1, 2]}, "output": "true false"},
+  {"name": "compare chain", "template": "{{ 1 < 2 < 3 }} {{ 1 < 3 < 2 }}", "output": "true false"},
+  {"name": "in", "template": "{{ 2 in [1, 2] }} {{ 'ell' in 'hello' }} {{ 'a' in {'a': 1} }} {{ 3 not in [1] }}", "output": "true true true true"},
+  {"name": "in missing", "template": "{{ 1 in nope }}", "output": "false"},
+
+  {"name": "and or give values", "template": "{{ name or 'guest' }} {{ nope or 'guest' }} {{ name and 'yes' }} {{ 0 and 'yes' }}", "data": {"name": "Ann"}, "output": "Ann guest yes 0"},
+  {"name": "and or stop early", "template": "{{ true or 1 // 0 }} {{ false and 1 // 0 }}", "output": "true false"},
+  {"name": "not", "template": "{{ not true }} {{ not '' }} {{ not [] }} {{ not [0] }}", "output": "false true true false"},
+  {"name": "inline if", "template": "{{ 'yes' if ok else 'no' }} {{ 'yes' if not ok else 'no' }}", "data": {"ok": true}, "output": "yes no"},
+  {"name": "inline if without else", "template": "[{{ 'yes' if false }}]", "output": "[]"},
+
+  {"name": "list literal", "template": "{% set l = [1, [2, 3]] %}{{ l[1][0] }}", "output": "2"},
+  {"name": "map literal", "template": "{% set m = {'a': 1, 'b': {'c': 2}} %}{{ m.a }}{{ m.b.c }}{{ m['b']['c'] }}", "output": "122"},
+  {"name": "trailing commas", "template": "{{ [1, 2,] | length }} {{ {'a': 1,} | length }}", "output": "2 1"}
+]

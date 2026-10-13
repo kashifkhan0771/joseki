@@ -1,0 +1,32 @@
+[
+  {"name": "tag not closed", "template": "a {{ x", "error": "line 1, column 3: tag is not closed, missing }}"},
+  {"name": "comment not closed", "template": "{# x", "error": "line 1, column 1: comment is not closed, missing #}"},
+  {"name": "string not closed", "template": "{{ 'abc }}", "error": "line 1, column 4: string is not closed"},
+  {"name": "raw not closed", "template": "{% raw %}x", "error": "line 1, column 1: raw block is not closed, missing {% endraw %}"},
+  {"name": "bad character", "template": "{{ a ? b }}", "error": "line 1, column 6: unexpected character '?'"},
+
+  {"name": "empty print", "template": "{{ }}", "error": "line 1, column 4: expected a value but found \"}}\""},
+  {"name": "if not closed", "template": "a\n{% if x %}b", "error": "line 2, column 1: {% if %} is not closed, missing {% endif %}"},
+  {"name": "for not closed", "template": "{% for x in y %}", "error": "line 1, column 1: {% for %} is not closed, missing {% endfor %}"},
+  {"name": "lonely end tag", "template": "{% endfor %}", "error": "line 1, column 4: unexpected {% endfor %}"},
+  {"name": "unknown tag", "template": "{% blah %}", "error": "line 1, column 4: unknown tag \"blah\""},
+  {"name": "reserved name", "template": "{% set and = 1 %}", "error": "line 1, column 8: expected a name but found \"and\""},
+  {"name": "list not closed", "template": "{{ [1, 2 }}", "error": "line 1, column 10: expected \",\" or \"]\" but found \"}}\""},
+
+  {"name": "unknown filter", "template": "{{ 1 | nope }}", "error": "line 1, column 8: unknown filter \"nope\""},
+  {"name": "unknown test", "template": "{{ 1 is nope }}", "error": "line 1, column 9: unknown test \"nope\""},
+  {"name": "filter bad input", "template": "{{ 'a' | round }}", "error": "line 1, column 10: filter round: round needs a number, got string"},
+  {"name": "filter too many arguments", "template": "{{ 'a' | upper(1) }}", "error": "line 1, column 10: filter upper: takes at most 0 arguments, got 1"},
+  {"name": "filter unknown argument", "template": "{{ [1] | sort(nope=1) }}", "error": "line 1, column 10: filter sort: unknown argument \"nope\""},
+  {"name": "divide by zero", "template": "{{ 1 / 0 }}", "error": "line 1, column 6: can't divide by zero"},
+  {"name": "modulo by zero", "template": "{{ 1 % 0 }}", "error": "line 1, column 6: can't divide by zero"},
+  {"name": "math on string", "template": "{{ 'a' - 1 }}", "error": "line 1, column 8: can't use - on string and integer"},
+  {"name": "minus on string", "template": "{{ -'a' }}", "error": "line 1, column 4: can't use - on string"},
+  {"name": "compare mixed", "template": "{{ 1 < 'a' }}", "error": "line 1, column 6: can't compare integer and string"},
+  {"name": "in on number", "template": "{{ 1 in 5 }}", "error": "line 1, column 6: can't use \"in\" with integer"},
+  {"name": "call missing", "template": "{{ nope() }}", "error": "line 1, column 8: \"nope\" is undefined, can't call it"},
+  {"name": "call a string", "template": "{{ 'a'() }}", "error": "line 1, column 7: can't call string, it is not a function"},
+  {"name": "loop over number", "template": "{% for x in 5 %}{% endfor %}", "error": "line 1, column 13: can't loop over integer"},
+  {"name": "map key not string", "template": "{{ {1: 2} }}", "error": "line 1, column 5: map keys must be strings, got integer"},
+  {"name": "error inside loop points at it", "template": "{% for x in [1] %}\n  {{ x + 'a' }}\n{% endfor %}", "error": "line 2, column 8: can't use + on integer and string"}
+]

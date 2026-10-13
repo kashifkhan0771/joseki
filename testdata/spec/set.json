@@ -1,0 +1,10 @@
+[
+  {"name": "set and print", "template": "{% set x = 1 + 2 %}{{ x }}", "output": "3"},
+  {"name": "set again", "template": "{% set x = 1 %}{% set x = x + 1 %}{{ x }}", "output": "2"},
+  {"name": "set wins over data", "template": "{% set name = 'Bob' %}{{ name }}", "data": {"name": "Ann"}, "output": "Bob"},
+  {"name": "set inside if stays", "template": "{% if true %}{% set x = 'in' %}{% endif %}{{ x }}", "output": "in"},
+  {"name": "set inside loop does not leak", "template": "{% set x = 'out' %}{% for i in [1, 2] %}{% set x = i %}{{ x }}{% endfor %}{{ x }}", "output": "12out"},
+  {"name": "set inside loop is per round", "template": "{% for i in [1, 2] %}[{{ y }}]{% set y = i %}{% endfor %}", "output": "[][]"},
+  {"name": "loop sees outer set", "template": "{% set prefix = '#' %}{% for i in [1, 2] %}{{ prefix }}{{ i }}{% endfor %}", "output": "#1#2"},
+  {"name": "set a list and loop", "template": "{% set items = ['a', 'b'] %}{% for x in items %}{{ x }}{% endfor %}", "output": "ab"}
+]

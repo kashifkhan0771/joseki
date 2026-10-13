@@ -1,0 +1,14 @@
+[
+  {"name": "true branch", "template": "{% if ok %}yes{% endif %}", "data": {"ok": true}, "output": "yes"},
+  {"name": "false branch", "template": "{% if ok %}yes{% endif %}", "data": {"ok": false}, "output": ""},
+  {"name": "else", "template": "{% if ok %}yes{% else %}no{% endif %}", "data": {"ok": false}, "output": "no"},
+  {"name": "elif picks first true", "template": "{% if n == 1 %}one{% elif n == 2 %}two{% elif n > 1 %}big{% else %}other{% endif %}", "data": {"n": 2}, "output": "two"},
+  {"name": "elif falls to else", "template": "{% if n == 1 %}one{% elif n == 2 %}two{% else %}other{% endif %}", "data": {"n": 5}, "output": "other"},
+  {"name": "nested if", "template": "{% if a %}{% if b %}ab{% else %}a{% endif %}{% endif %}", "data": {"a": 1, "b": 0}, "output": "a"},
+
+  {"name": "falsy values", "template": "{% for v in [0, 0.0, '', [], {}, none, false] %}{% if v %}T{% else %}F{% endif %}{% endfor %}", "output": "FFFFFFF"},
+  {"name": "truthy values", "template": "{% for v in [1, -1, 0.5, 'a', [0], {'a': 0}, true] %}{% if v %}T{% else %}F{% endif %}{% endfor %}", "output": "TTTTTTT"},
+  {"name": "missing is false", "template": "{% if nope %}T{% else %}F{% endif %}", "output": "F"},
+  {"name": "missing attribute is false", "template": "{% if nope.deeper %}T{% else %}F{% endif %}", "output": "F"},
+  {"name": "condition with test", "template": "{% if x is defined and x is even %}even{% endif %}", "data": {"x": 4}, "output": "even"}
+]

@@ -1,0 +1,149 @@
+# Joseki
+
+A Jinja-style template language for Go.
+
+Templates are read at run time, so they can come from files, a database or
+user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
+or Twig. The core has no dependencies outside the Go standard library.
+
+> **Status:** early work. Phase 1 (core rendering) is done. Template
+> inheritance, includes, macros, HTML escaping and sandboxing are still to come.
+> The API may change.
+
+## Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/kashifkhan0771/joseki"
+)
+
+type User struct {
+	Name  string
+	Admin bool
+	Tags  []string
+}
+
+func main() {
+	env := joseki.New()
+	env.AddFilter("repeat", strings.Repeat)
+
+	page, err := env.FromString(`Hi {{ user.name | title }}!
+{% for tag in user.tags %}{{ loop.index }}. {{ tag }}
+{% else %}No tags.
+{% endfor %}`)
+	if err != nil {
+		panic(err)
+	}
+
+	text, err := page.RenderString(context.Background(), map[string]any{
+		"user": User{Name: "ann lee", Tags: []string{"go", "templates"}},
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(text)
+}
+```
+
+Output:
+
+```
+Hi Ann Lee!
+1. go
+2. templates
+```
+
+## What works today
+
+```jinja
+{# comments #}
+{{ user.name | upper }}            {{ items[0] }}  {{ items[1:3] }}  {{ user.greet("hi") }}
+{{ price * qty | round(2) }}       {{ "yes" if ok else "no" }}
+
+{% if a %}...{% elif b %}...{% else %}...{% endif %}
+
+{% for item in items if item.active %}
+  {{ loop.index }} {{ loop.cycle("odd", "even") }} {{ item.title }}
+{% else %}
+  No items.
+{% endfor %}
+
+{% for key, value in some_map %}...{% endfor %}
+
+{% set total = 0 %}
+{% raw %}{{ not parsed }}{% endraw %}
+{%- trims whitespace -%}
+```
+
+**Expressions:** strings, numbers, `true`/`false`/`none`, lists, maps,
+`. [] ()` access and calls, `+ - * / // % **`, `~` (join as text),
+`== != < > <= >=`, `in`, `not in`, `and`, `or`, `not`, `a if b else c`.
+
+**Loop variables:** `loop.index`, `index0`, `revindex`, `revindex0`,
+`first`, `last`, `length`, `previtem`, `nextitem`, `cycle(...)`.
+
+**Filters:** `default` (`d`), `first`, `float`, `int`, `join`, `last`,
+`length`, `list`, `lower`, `replace`, `reverse`, `round`, `sort`, `string`,
+`title`, `trim`, `truncate`, `upper`, `urlencode`.
+
+**Tests:** `boolean`, `defined`, `divisibleby`, `even`, `false`, `float`,
+`integer`, `iterable`, `lower`, `mapping`, `none`, `number`, `odd`,
+`sequence`, `string`, `true`, `undefined`, `upper`.
+
+## Go API
+
+```go
+env := joseki.New()
+env.AddFilter("slugify", func(s string) string { ... }) // any Go function
+env.AddTest("short", func(s string) bool { return len(s) < 4 })
+env.AddGlobal("site", siteConfig)
+
+page, err := env.FromString("Hello {{ name }}")
+err = page.Render(ctx, w, data)            // w is an io.Writer
+text, err := page.RenderString(ctx, data)
+```
+
+- Add filters, tests and globals before rendering. Rendering a template
+  from many goroutines at once is safe.
+- `ctx` is checked in loops, so a timeout or cancel stops a long render.
+- Errors are `*joseki.Error` with `Line`, `Column` and `Message`.
+  An error returned by your Go function can be found with `errors.Is`.
+
+## How Go data is read
+
+- **Structs:** for `user.name`, Joseki looks for a field tagged
+  `joseki:"name"`, then a field or method named `name`, then one named `Name`.
+  Methods with no arguments are called. Methods with arguments can be called
+  from the template: `{{ user.greet("hi") }}`.
+- **Maps:** `m.key` and `m["key"]`. Other key types work with `m[1]`.
+- **Lists and strings:** `items[0]`, `items[-1]`, slices, loops, `length`.
+- **True or false:** `nil`, missing values, `false`, zero numbers, and empty
+  strings, lists and maps are false. Everything else is true.
+- **Missing values** print as empty text.
+
+## Differences from Jinja
+
+- `none` and missing values print as empty text (Jinja prints `None`).
+- `true`/`false` print in lower case, and lists print Go style: `[1 2]`.
+- `for key, value in map` works on maps directly (Jinja needs `.items()`).
+  Map keys are always looped in sorted order.
+- Very large whole numbers wrap around instead of growing without limit.
+- Go functions take plain arguments only. Named arguments
+  (`truncate(length=5)`) work with built-in filters and tests.
+- Not supported yet: tuples, `{% set %}...{% endset %}`, `recursive` loops,
+  and test arguments without parentheses (`is divisibleby 3`).
+
+## Testing
+
+```
+go test ./...
+```
+
+Most behavior is covered by data-driven cases in `testdata/spec/*.json`.
+Each case has a template, optional data, and the expected output or error.
