@@ -1,0 +1,352 @@
+// Package parse reads a template and builds its tree.
+//
+// This file reads the template body: text, {{ }} and {% %} tags.
+// expression.go reads the values inside them, like user.name | upper.
+package parse
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/kashifkhan0771/joseki/token"
+	"github.com/kashifkhan0771/joseki/tree"
+)
+
+// Template reads the template source and returns its tree.
+func Template(source string) ([]tree.Node, error) {
+	tokens, err := token.Split(source)
+	if err != nil {
+		return nil, err
+	}
+	p := &parser{tokens: tokens}
+	nodes, _, err := p.parseBody(token.Token{}, "")
+	return nodes, err
+}
+
+// parser walks over the tokens one by one.
+// The last token is always EOF, and we never move past it.
+type parser struct {
+	tokens   []token.Token
+	position int
+}
+
+// parseBody reads nodes until it finds a {% tag %} whose word is in endWords,
+// like "endif". It returns the nodes and the end word it stopped at.
+// When it returns, the parser stands just after that end word.
+//
+// start and tagName are the tag that opened this body, like {% if %},
+// used to say which tag is not closed. The last end word is the closing one.
+// With no endWords, it reads to the end of the template.
+func (p *parser) parseBody(start token.Token, tagName string, endWords ...string) ([]tree.Node, string, error) {
+	var nodes []tree.Node
+	for {
+		current := p.current()
+		switch current.Kind {
+		case token.EOF:
+			if len(endWords) > 0 {
+				closing := endWords[len(endWords)-1]
+				return nil, "", errorAt(start, fmt.Sprintf("{%% %s %%} is not closed, missing {%% %s %%}", tagName, closing))
+			}
+			return nodes, "", nil
+
+		case token.Text:
+			p.advance()
+			nodes = append(nodes, &tree.Text{Position: positionOf(current), Value: current.Value})
+
+		case token.PrintStart:
+			node, err := p.parsePrint()
+			if err != nil {
+				return nil, "", err
+			}
+			nodes = append(nodes, node)
+
+		case token.TagStart:
+			// stop here if this tag is one of our end words
+			word := p.peek()
+			if word.Kind == token.Name && slices.Contains(endWords, word.Value) {
+				p.advance() // the {%
+				p.advance() // the end word
+				return nodes, word.Value, nil
+			}
+			node, err := p.parseTag()
+			if err != nil {
+				return nil, "", err
+			}
+			nodes = append(nodes, node)
+
+		default:
+			return nil, "", p.unexpected("text, {{ or {%")
+		}
+	}
+}
+
+// parsePrint reads {{ value }}.
+func (p *parser) parsePrint() (tree.Node, error) {
+	start := p.advance()
+	value, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if p.current().Kind != token.PrintEnd {
+		return nil, p.unexpected(`"}}"`)
+	}
+	p.advance()
+	return &tree.Print{Position: positionOf(start), Value: value}, nil
+}
+
+// parseTag reads a {% tag %} and picks the right reader by its first word.
+func (p *parser) parseTag() (tree.Node, error) {
+	start := p.advance()
+	word := p.current()
+	if word.Kind != token.Name {
+		return nil, p.unexpected("a tag name")
+	}
+	p.advance()
+
+	switch word.Value {
+	case "if":
+		return p.parseIf(start)
+	case "for":
+		return p.parseFor(start)
+	case "set":
+		return p.parseSet(start)
+	}
+
+	// an end word with no open tag, like a lonely {% endif %}
+	if word.Value == "elif" || word.Value == "else" || strings.HasPrefix(word.Value, "end") {
+		return nil, errorAt(word, fmt.Sprintf("unexpected {%% %s %%}", word.Value))
+	}
+	return nil, errorAt(word, fmt.Sprintf("unknown tag %q", word.Value))
+}
+
+// parseIf reads {% if a %} ... {% elif b %} ... {% else %} ... {% endif %}.
+// The parser stands just after the "if".
+func (p *parser) parseIf(start token.Token) (tree.Node, error) {
+	node := &tree.If{Position: positionOf(start)}
+
+	// read each "if" or "elif" branch: a condition, then a body
+	for {
+		condition, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		if err := p.expectTagEnd(); err != nil {
+			return nil, err
+		}
+		body, endWord, err := p.parseBody(start, "if", "elif", "else", "endif")
+		if err != nil {
+			return nil, err
+		}
+		node.Branches = append(node.Branches, tree.IfBranch{Condition: condition, Body: body})
+
+		if endWord == "elif" {
+			continue
+		}
+		if endWord == "else" {
+			if err := p.expectTagEnd(); err != nil {
+				return nil, err
+			}
+			node.Else, _, err = p.parseBody(start, "if", "endif")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := p.expectTagEnd(); err != nil {
+			return nil, err
+		}
+		return node, nil
+	}
+}
+
+// parseFor reads {% for item in items if filter %} ... {% else %} ... {% endfor %}.
+// The parser stands just after the "for".
+func (p *parser) parseFor(start token.Token) (tree.Node, error) {
+	node := &tree.For{Position: positionOf(start)}
+
+	// one name, or two names split by a comma: "item" or "key, value"
+	name, err := p.expectName()
+	if err != nil {
+		return nil, err
+	}
+	node.Names = []string{name}
+	if p.skipOperator(",") {
+		name, err := p.expectName()
+		if err != nil {
+			return nil, err
+		}
+		node.Names = append(node.Names, name)
+	}
+
+	if err := p.expectWord("in"); err != nil {
+		return nil, err
+	}
+
+	// an "if" after the items filters them,
+	// so don't read it as "a if b else c" here
+	node.Items, err = p.parseOr()
+	if err != nil {
+		return nil, err
+	}
+	if p.skipWord("if") {
+		node.Filter, err = p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+
+	// the loop body, then an optional else body
+	body, endWord, err := p.parseBody(start, "for", "else", "endfor")
+	if err != nil {
+		return nil, err
+	}
+	node.Body = body
+	if endWord == "else" {
+		if err := p.expectTagEnd(); err != nil {
+			return nil, err
+		}
+		node.Else, _, err = p.parseBody(start, "for", "endfor")
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// parseSet reads {% set name = value %}.
+// The parser stands just after the "set".
+func (p *parser) parseSet(start token.Token) (tree.Node, error) {
+	name, err := p.expectName()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectOperator("="); err != nil {
+		return nil, err
+	}
+	value, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return &tree.Set{Position: positionOf(start), Name: name, Value: value}, nil
+}
+
+// ----- Small helpers for moving over tokens -----
+
+func (p *parser) current() token.Token {
+	return p.tokens[p.position]
+}
+
+// peek looks at the token after the current one, without moving.
+func (p *parser) peek() token.Token {
+	if p.position+1 < len(p.tokens) {
+		return p.tokens[p.position+1]
+	}
+	return p.tokens[len(p.tokens)-1]
+}
+
+// advance moves to the next token and returns the one we were on.
+func (p *parser) advance() token.Token {
+	current := p.current()
+	if current.Kind != token.EOF {
+		p.position++
+	}
+	return current
+}
+
+func (p *parser) isOperator(operator string) bool {
+	current := p.current()
+	return current.Kind == token.Operator && current.Value == operator
+}
+
+func (p *parser) isWord(word string) bool {
+	current := p.current()
+	return current.Kind == token.Name && current.Value == word
+}
+
+// skipOperator moves past the operator if it is there, and says if it was.
+func (p *parser) skipOperator(operator string) bool {
+	if p.isOperator(operator) {
+		p.advance()
+		return true
+	}
+	return false
+}
+
+// skipWord moves past the word if it is there, and says if it was.
+func (p *parser) skipWord(word string) bool {
+	if p.isWord(word) {
+		p.advance()
+		return true
+	}
+	return false
+}
+
+func (p *parser) expectOperator(operator string) error {
+	if !p.skipOperator(operator) {
+		return p.unexpected(fmt.Sprintf("%q", operator))
+	}
+	return nil
+}
+
+func (p *parser) expectWord(word string) error {
+	if !p.skipWord(word) {
+		return p.unexpected(fmt.Sprintf("%q", word))
+	}
+	return nil
+}
+
+// expectName reads a name, like a variable or filter name.
+// Words like "and" or "if" are not allowed as names.
+func (p *parser) expectName() (string, error) {
+	current := p.current()
+	if current.Kind != token.Name || slices.Contains(reservedWords, current.Value) {
+		return "", p.unexpected("a name")
+	}
+	p.advance()
+	return current.Value, nil
+}
+
+func (p *parser) expectTagEnd() error {
+	if p.current().Kind != token.TagEnd {
+		return p.unexpected(`"%}"`)
+	}
+	p.advance()
+	return nil
+}
+
+// unexpected makes an error like: expected "]" but found "}}".
+func (p *parser) unexpected(expected string) error {
+	current := p.current()
+	return errorAt(current, fmt.Sprintf("expected %s but found %s", expected, describe(current)))
+}
+
+// describe writes a token the way a person would talk about it in an error.
+func describe(found token.Token) string {
+	switch found.Kind {
+	case token.EOF:
+		return "end of template"
+	case token.Text:
+		return "text"
+	case token.String:
+		return fmt.Sprintf("string %q", found.Value)
+	default:
+		return fmt.Sprintf("%q", found.Value)
+	}
+}
+
+func errorAt(at token.Token, message string) error {
+	return &token.Error{Line: at.Line, Column: at.Column, Message: message}
+}
+
+func positionOf(at token.Token) tree.Position {
+	return tree.Position{Line: at.Line, Column: at.Column}
+}

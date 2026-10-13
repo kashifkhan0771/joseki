@@ -44,7 +44,8 @@ type Token struct {
 	Column int
 }
 
-// Error is a problem found while reading the template source.
+// Error is a problem found in the template source, with where it is.
+// The parse package uses it too.
 type Error struct {
 	Line    int
 	Column  int
@@ -57,7 +58,7 @@ func (e *Error) Error() string {
 
 // Operators made of two characters are checked before single ones,
 // so "==" is not read as two "=".
-var twoCharOperators = []string{"==", "!=", "<=", ">=", "//"}
+var twoCharOperators = []string{"==", "!=", "<=", ">=", "//", "**"}
 
 const oneCharOperators = "+-*/%~<>=()[]{}.,:|"
 

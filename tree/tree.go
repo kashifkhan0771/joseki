@@ -1,0 +1,214 @@
+// Package tree holds the parts a parsed template is made of.
+//
+// There are two kinds of parts:
+//   - Node: a piece of the template body, like text or an if block.
+//   - Expression: something that gives a value, like user.name or 1 + 2.
+package tree
+
+// Position is where a part starts in the template. Line and Column start at 1.
+type Position struct {
+	Line   int
+	Column int
+}
+
+// Where returns the position. Every node and expression has it.
+func (p Position) Where() Position { return p }
+
+// Node is one piece of the template body.
+type Node interface {
+	Where() Position
+	isNode()
+}
+
+// Expression is anything that gives a value.
+type Expression interface {
+	Where() Position
+	isExpression()
+}
+
+// ----- Nodes -----
+
+// Text is plain text, written out as it is.
+type Text struct {
+	Position
+	Value string
+}
+
+// Print is {{ value }}.
+type Print struct {
+	Position
+	Value Expression
+}
+
+// If is {% if %} ... {% elif %} ... {% else %} ... {% endif %}.
+// Branches are checked in order. Else runs when none of them match.
+type If struct {
+	Position
+	Branches []IfBranch
+	Else     []Node
+}
+
+// IfBranch is one "if" or "elif" part: a condition and what to show when it is true.
+type IfBranch struct {
+	Condition Expression
+	Body      []Node
+}
+
+// For is {% for item in items %} ... {% else %} ... {% endfor %}.
+//
+// Names has one name ("item") or two ("key, value").
+// Filter is the optional "if" part, like {% for x in items if x.active %}.
+// Else runs when there was nothing to loop over.
+type For struct {
+	Position
+	Names  []string
+	Items  Expression
+	Filter Expression
+	Body   []Node
+	Else   []Node
+}
+
+// Set is {% set name = value %}.
+type Set struct {
+	Position
+	Name  string
+	Value Expression
+}
+
+// ----- Expressions -----
+
+// Literal is a fixed value written in the template:
+// a string, int64, float64, bool, or nil for none.
+type Literal struct {
+	Position
+	Value any
+}
+
+// Variable is a name, like user.
+type Variable struct {
+	Position
+	Name string
+}
+
+// List is [a, b, c].
+type List struct {
+	Position
+	Items []Expression
+}
+
+// Map is {"a": 1, "b": 2}.
+type Map struct {
+	Position
+	Entries []MapEntry
+}
+
+// MapEntry is one key and value inside a Map.
+type MapEntry struct {
+	Key   Expression
+	Value Expression
+}
+
+// Attribute is object.name.
+type Attribute struct {
+	Position
+	Object Expression
+	Name   string
+}
+
+// Index is object[key]. object.0 is also an Index.
+type Index struct {
+	Position
+	Object Expression
+	Key    Expression
+}
+
+// Slice is object[start:stop]. Start or Stop is nil when left out, like [:3].
+type Slice struct {
+	Position
+	Object Expression
+	Start  Expression
+	Stop   Expression
+}
+
+// Call is function(arguments).
+type Call struct {
+	Position
+	Function  Expression
+	Arguments Arguments
+}
+
+// Filter is value | name(arguments).
+type Filter struct {
+	Position
+	Value     Expression
+	Name      string
+	Arguments Arguments
+}
+
+// Test is value is name(arguments), or value is not name(arguments).
+type Test struct {
+	Position
+	Value     Expression
+	Name      string
+	Arguments Arguments
+	Not       bool
+}
+
+// Arguments are the values passed in (a, b, name=value).
+type Arguments struct {
+	Positional []Expression
+	Named      []NamedArgument
+}
+
+// NamedArgument is name=value inside a call.
+type NamedArgument struct {
+	Name  string
+	Value Expression
+}
+
+// Unary is an operator with one value: "not", "-" or "+".
+type Unary struct {
+	Position
+	Operator string
+	Value    Expression
+}
+
+// Binary is an operator with two values, like a + b or a and b.
+// Operator is one of: or, and, ==, !=, <, >, <=, >=, in, "not in",
+// +, -, ~, *, /, //, %, **.
+type Binary struct {
+	Position
+	Operator string
+	Left     Expression
+	Right    Expression
+}
+
+// InlineIf is "then if condition else otherwise". Else is nil when left out.
+type InlineIf struct {
+	Position
+	Condition Expression
+	Then      Expression
+	Else      Expression
+}
+
+// These empty methods mark which types are nodes and which are expressions,
+// so Go stops us from putting an expression where a node should go.
+func (*Text) isNode()  {}
+func (*Print) isNode() {}
+func (*If) isNode()    {}
+func (*For) isNode()   {}
+func (*Set) isNode()   {}
+
+func (*Literal) isExpression()   {}
+func (*Variable) isExpression()  {}
+func (*List) isExpression()      {}
+func (*Map) isExpression()       {}
+func (*Attribute) isExpression() {}
+func (*Index) isExpression()     {}
+func (*Slice) isExpression()     {}
+func (*Call) isExpression()      {}
+func (*Filter) isExpression()    {}
+func (*Test) isExpression()      {}
+func (*Unary) isExpression()     {}
+func (*Binary) isExpression()    {}
+func (*InlineIf) isExpression()  {}

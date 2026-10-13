@@ -33,7 +33,7 @@ func TestSplit(t *testing.T) {
 		{"numbers", "{{ 1 2.5 }}", "PrintStart:{{ Integer:1 Float:2.5 PrintEnd:}}"},
 		{"index after dot stays int", "{{ a.0.1 }}", "PrintStart:{{ Name:a Operator:. Integer:0 Operator:. Integer:1 PrintEnd:}}"},
 		{"strings", `{{ "a\"b" 'c\n' }}`, "PrintStart:{{ String:a\"b String:c\n PrintEnd:}}"},
-		{"two char operators", "{{ a==b!=c<=d>=e//f }}", "PrintStart:{{ Name:a Operator:== Name:b Operator:!= Name:c Operator:<= Name:d Operator:>= Name:e Operator:// Name:f PrintEnd:}}"},
+		{"two char operators", "{{ a==b!=c<=d>=e//f**g }}", "PrintStart:{{ Name:a Operator:== Name:b Operator:!= Name:c Operator:<= Name:d Operator:>= Name:e Operator:// Name:f Operator:** Name:g PrintEnd:}}"},
 		{"filter", "{{ x|upper }}", "PrintStart:{{ Name:x Operator:| Name:upper PrintEnd:}}"},
 		{"minus is not trim", "{{ a - 1 }}", "PrintStart:{{ Name:a Operator:- Integer:1 PrintEnd:}}"},
 
