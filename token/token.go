@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kashifkhan0771/joseki/tree"
 )
 
 // Kind says what sort of token it is.
@@ -42,18 +44,6 @@ type Token struct {
 	Value  string
 	Line   int
 	Column int
-}
-
-// Error is a problem found in the template source, with where it is.
-// The parse package uses it too.
-type Error struct {
-	Line    int
-	Column  int
-	Message string
-}
-
-func (e *Error) Error() string {
-	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Message)
 }
 
 // Operators made of two characters are checked before single ones,
@@ -351,7 +341,7 @@ func (s *splitter) addToken(kind Kind, value string, offset int) {
 
 func (s *splitter) errorAt(offset int, message string) error {
 	line, column := s.lineAndColumn(offset)
-	return &Error{Line: line, Column: column, Message: message}
+	return &tree.Error{Position: tree.Position{Line: line, Column: column}, Message: message}
 }
 
 // lineAndColumn turns a byte offset into a line and column, both starting at 1.

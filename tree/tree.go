@@ -5,6 +5,8 @@
 //   - Expression: something that gives a value, like user.name or 1 + 2.
 package tree
 
+import "fmt"
+
 // Position is where a part starts in the template. Line and Column start at 1.
 type Position struct {
 	Line   int
@@ -13,6 +15,20 @@ type Position struct {
 
 // Where returns the position. Every node and expression has it.
 func (p Position) Where() Position { return p }
+
+// Error is a problem at a place in the template.
+// Err holds the first error when there is one, like an error from a Go function.
+type Error struct {
+	Position
+	Message string
+	Err     error
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Message)
+}
+
+func (e *Error) Unwrap() error { return e.Err }
 
 // Node is one piece of the template body.
 type Node interface {

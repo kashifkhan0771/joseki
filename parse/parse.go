@@ -344,7 +344,7 @@ func describe(found token.Token) string {
 }
 
 func errorAt(at token.Token, message string) error {
-	return &token.Error{Line: at.Line, Column: at.Column, Message: message}
+	return &tree.Error{Position: positionOf(at), Message: message}
 }
 
 func positionOf(at token.Token) tree.Position {

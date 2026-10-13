@@ -1,4 +1,78 @@
-// Package joseki is a runtime-interpreted, Jinja-style template language for Go.
+// Package joseki is a Jinja-style template language for Go.
+// Templates are read at run time, so they can come from files,
+// a database or user input.
 //
-// This file will hold the Env type, its options and the public API.
+//	env := joseki.New()
+//	page, err := env.FromString("Hello {{ name | upper }}!")
+//	text, err := page.RenderString(ctx, map[string]any{"name": "world"})
 package joseki
+
+import (
+	"fmt"
+
+	"github.com/kashifkhan0771/joseki/filters"
+	"github.com/kashifkhan0771/joseki/parse"
+)
+
+// Env holds what templates share: filters, tests and global values.
+//
+// Add filters, tests and globals before you start rendering.
+// Changing them while templates are rendering is not safe.
+// Rendering itself is safe from many goroutines at once.
+type Env struct {
+	filters map[string]filters.Filter
+	tests   map[string]filters.Test
+	globals map[string]any
+}
+
+// New makes an Env with all built-in filters and tests.
+func New() *Env {
+	return &Env{
+		filters: filters.Builtin(),
+		tests:   filters.BuiltinTests(),
+		globals: map[string]any{},
+	}
+}
+
+// AddFilter adds a filter, or replaces one with the same name.
+//
+// function is a plain Go function. The value before the "|" is its first
+// argument, and the template's arguments follow:
+//
+//	env.AddFilter("repeat", strings.Repeat)  // {{ "ab" | repeat(3) }} gives "ababab"
+//
+// It must return one value, or a value and an error.
+// AddFilter panics if function is not a function of that shape,
+// because that is a mistake in the program, not in a template.
+func (env *Env) AddFilter(name string, function any) {
+	filter, err := filters.MakeFilter(function)
+	if err != nil {
+		panic(fmt.Sprintf("joseki: AddFilter %q: %v", name, err))
+	}
+	env.filters[name] = filter
+}
+
+// AddTest adds a test, used like {% if x is name %}.
+// It works like AddFilter, but the function must return a bool.
+func (env *Env) AddTest(name string, function any) {
+	test, err := filters.MakeTest(function)
+	if err != nil {
+		panic(fmt.Sprintf("joseki: AddTest %q: %v", name, err))
+	}
+	env.tests[name] = test
+}
+
+// AddGlobal adds a value every template can use, like a site name or a function.
+// Data passed to Render wins over a global with the same name.
+func (env *Env) AddGlobal(name string, value any) {
+	env.globals[name] = value
+}
+
+// FromString reads a template from a string.
+func (env *Env) FromString(source string) (*Template, error) {
+	nodes, err := parse.Template(source)
+	if err != nil {
+		return nil, toError("", err)
+	}
+	return &Template{env: env, nodes: nodes}, nil
+}
