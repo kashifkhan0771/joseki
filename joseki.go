@@ -9,6 +9,7 @@ package joseki
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/kashifkhan0771/joseki/filters"
 	"github.com/kashifkhan0771/joseki/parse"
@@ -16,13 +17,19 @@ import (
 
 // Env holds what templates share: filters, tests and global values.
 //
-// Add filters, tests and globals before you start rendering.
+// Add filters, tests, globals and the loader before you start rendering.
 // Changing them while templates are rendering is not safe.
 // Rendering itself is safe from many goroutines at once.
 type Env struct {
 	filters map[string]filters.Filter
 	tests   map[string]filters.Test
 	globals map[string]any
+	loader  Loader
+
+	// templates already loaded by Get, by name.
+	// The lock guards the map, because Get can run from many goroutines.
+	cacheLock sync.Mutex
+	cache     map[string]*Template
 }
 
 // New makes an Env with all built-in filters and tests.
@@ -31,7 +38,54 @@ func New() *Env {
 		filters: filters.Builtin(),
 		tests:   filters.BuiltinTests(),
 		globals: map[string]any{},
+		cache:   map[string]*Template{},
 	}
+}
+
+// SetLoader sets where Get reads templates from, like DirLoader("templates").
+// Templates kept from the old loader are dropped.
+func (env *Env) SetLoader(loader Loader) {
+	env.cacheLock.Lock()
+	defer env.cacheLock.Unlock()
+	env.loader = loader
+	clear(env.cache)
+}
+
+// Get loads the template with this name, parses it and keeps it,
+// so later calls with the same name return the same template.
+// A template that fails to load or parse is not kept.
+func (env *Env) Get(name string) (*Template, error) {
+	env.cacheLock.Lock()
+	cached, found := env.cache[name]
+	env.cacheLock.Unlock()
+	if found {
+		return cached, nil
+	}
+
+	// load and parse without holding the lock, so a slow loader
+	// does not block Get for other templates
+	if env.loader == nil {
+		return nil, fmt.Errorf("joseki: cannot get %q: no loader set", name)
+	}
+	source, err := env.loader.Load(name)
+	if err != nil {
+		return nil, fmt.Errorf("joseki: load %q: %w", name, err)
+	}
+	nodes, err := parse.Template(source)
+	if err != nil {
+		return nil, toError(name, err)
+	}
+	loaded := &Template{env: env, name: name, nodes: nodes}
+
+	// two goroutines may load the same name at once;
+	// keep whichever finished first so every caller gets the same template
+	env.cacheLock.Lock()
+	defer env.cacheLock.Unlock()
+	if cached, found := env.cache[name]; found {
+		return cached, nil
+	}
+	env.cache[name] = loaded
+	return loaded, nil
 }
 
 // AddFilter adds a filter, or replaces one with the same name.

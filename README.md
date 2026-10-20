@@ -109,11 +109,27 @@ err = page.Render(ctx, w, data)            // w is an io.Writer
 text, err := page.RenderString(ctx, data)
 ```
 
-- Add filters, tests and globals before rendering. Rendering a template
+- Add filters, tests, globals and the loader before rendering. Rendering a template
   from many goroutines at once is safe.
 - `ctx` is checked in loops, so a timeout or cancel stops a long render.
 - Errors are `*joseki.Error` with `Line`, `Column` and `Message`.
   An error returned by your Go function can be found with `errors.Is`.
+
+### Loading templates by name
+
+```go
+env.SetLoader(joseki.DirLoader("templates"))     // files in a folder
+env.SetLoader(joseki.FSLoader(embeddedFiles))    // any fs.FS, like embed.FS
+env.SetLoader(joseki.MapLoader(map[string]string{"home.html": "Hi {{ name }}"}))
+
+page, err := env.Get("pages/home.html")
+```
+
+- `Get` parses a template once and keeps it, so later calls are fast and
+  return the same `*Template`. A template that fails to parse is not kept.
+- Names use `/`. Names that leave the folder, like `../secret`, are refused.
+- A missing template gives an error that matches `errors.Is(err, fs.ErrNotExist)`.
+- Write your own loader by giving a type a `Load(name string) (string, error)` method.
 
 ## How Go data is read
 
