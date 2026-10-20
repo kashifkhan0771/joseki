@@ -24,6 +24,8 @@ func (t *Template) Render(ctx context.Context, out io.Writer, data any) error {
 		Filters: t.env.filters,
 		Tests:   t.env.tests,
 		Globals: t.env.globals,
+		File:    t.name,
+		Load:    t.env.loadNodes,
 	}
 	err := render.Run(ctx, out, t.nodes, data, settings)
 	return toError(t.name, err)

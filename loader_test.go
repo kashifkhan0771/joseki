@@ -171,3 +171,64 @@ func TestGetFromManyGoroutines(t *testing.T) {
 		}
 	}
 }
+
+func TestIncludeErrors(t *testing.T) {
+	env := New()
+	env.SetLoader(MapLoader(map[string]string{
+		"page.html":    "{% include \"card.html\" %}",
+		"card.html":    "\n{{ fail() }}",
+		"missing.html": "{% include \"nothing.html\" %}",
+	}))
+	failure := errors.New("card failed")
+	env.AddGlobal("fail", func() (string, error) { return "", failure })
+
+	// an error inside an included template names that file and its line,
+	// and the Go error inside can still be found
+	page, err := env.Get("page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = page.RenderString(context.Background(), nil)
+	var templateError *Error
+	if !errors.As(err, &templateError) || templateError.File != "card.html" || templateError.Line != 2 {
+		t.Errorf("got %v, want an error in card.html on line 2", err)
+	}
+	if !errors.Is(err, failure) {
+		t.Errorf("got %v, want it to hold the Go error", err)
+	}
+
+	// a missing included template can be checked with fs.ErrNotExist
+	page, err = env.Get("missing.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = page.RenderString(context.Background(), nil)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestIncludeFromManyGoroutines(t *testing.T) {
+	env := New()
+	env.SetLoader(MapLoader(map[string]string{
+		"page.html": "{% for n in numbers %}{% include \"item.html\" %}{% endfor %}",
+		"item.html": "[{{ n }}]",
+	}))
+
+	// many renders at once, each loading and using the same included template
+	var wait sync.WaitGroup
+	for range 20 {
+		wait.Go(func() {
+			page, err := env.Get("page.html")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			text, err := page.RenderString(context.Background(), map[string]any{"numbers": []int{1, 2}})
+			if err != nil || text != "[1][2]" {
+				t.Errorf("got %q, %v, want %q", text, err, "[1][2]")
+			}
+		})
+	}
+	wait.Wait()
+}

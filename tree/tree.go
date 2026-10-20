@@ -18,8 +18,11 @@ func (p Position) Where() Position { return p }
 
 // Error is a problem at a place in the template.
 // Err holds the first error when there is one, like an error from a Go function.
+// File is the template the problem is in. It is set when the problem is in
+// a template loaded by name, like one pulled in by {% include %}.
 type Error struct {
 	Position
+	File    string
 	Message string
 	Err     error
 }
@@ -89,6 +92,19 @@ type Set struct {
 	Position
 	Name  string
 	Value Expression
+}
+
+// Include is {% include name %}. It renders another template in this place.
+//
+// Name gives a template name, or a list of names where the first one found is used.
+// IgnoreMissing is "ignore missing": render nothing if no template is found.
+// WithoutContext is "without context": the template sees only globals,
+// not the data or the values set here.
+type Include struct {
+	Position
+	Name           Expression
+	IgnoreMissing  bool
+	WithoutContext bool
 }
 
 // ----- Expressions -----
@@ -209,11 +225,12 @@ type InlineIf struct {
 
 // These empty methods mark which types are nodes and which are expressions,
 // so Go stops us from putting an expression where a node should go.
-func (*Text) isNode()  {}
-func (*Print) isNode() {}
-func (*If) isNode()    {}
-func (*For) isNode()   {}
-func (*Set) isNode()   {}
+func (*Text) isNode()    {}
+func (*Print) isNode()   {}
+func (*If) isNode()      {}
+func (*For) isNode()     {}
+func (*Set) isNode()     {}
+func (*Include) isNode() {}
 
 func (*Literal) isExpression()   {}
 func (*Variable) isExpression()  {}

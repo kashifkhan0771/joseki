@@ -27,6 +27,15 @@ func showNode(node tree.Node) string {
 		return "{{" + show(node.Value) + "}}"
 	case *tree.Set:
 		return "(set " + node.Name + " = " + show(node.Value) + ")"
+	case *tree.Include:
+		text := "(include " + show(node.Name)
+		if node.IgnoreMissing {
+			text += " ignore missing"
+		}
+		if node.WithoutContext {
+			text += " without context"
+		}
+		return text + ")"
 	case *tree.If:
 		text := "(if"
 		for i, branch := range node.Branches {
@@ -136,6 +145,11 @@ func TestTemplate(t *testing.T) {
 		{"text", "hello", `"hello"`},
 		{"print", "Hi {{ name }}!", `"Hi " {{name}} "!"`},
 		{"set", "{% set total = 0 %}", "(set total = 0)"},
+		{"include", `{% include "a.html" %}`, `(include "a.html")`},
+		{"include expression", `{% include page ~ ".html" %}`, `(include (page ~ ".html"))`},
+		{"include list", `{% include ["a", "b"] %}`, `(include ["a", "b"])`},
+		{"include with context", `{% include "a" with context %}`, `(include "a")`},
+		{"include all options", `{% include "a" ignore missing without context %}`, `(include "a" ignore missing without context)`},
 		{"if", "{% if a %}x{% endif %}", `(if a ["x"])`},
 		{"if elif else", "{% if a %}x{% elif b %}y{% elif c %}{% else %}z{% endif %}", `(if a ["x"] elif b ["y"] elif c [] else ["z"])`},
 		{"for", "{% for item in items %}{{ item }}{% endfor %}", "(for item in items [{{item}}])"},
@@ -251,6 +265,10 @@ func TestTemplateErrors(t *testing.T) {
 		{"bad attribute", "{{ a.'b' }}", `line 1, column 6: expected a name after "." but found string "b"`},
 		{"filter without name", "{{ a | 1 }}", `line 1, column 8: expected a name but found "1"`},
 		{"plain after named", "{{ f(a=1, 2) }}", "line 1, column 11: a plain argument can't come after a named argument"},
+		{"include without name", "{% include %}", `line 1, column 12: expected a value but found "%}"`},
+		{"ignore without missing", `{% include "a" ignore %}`, `line 1, column 23: expected "missing" but found "%}"`},
+		{"with without context", `{% include "a" with x %}`, `line 1, column 21: expected "context" but found "x"`},
+		{"include extra word", `{% include "a" blah %}`, `line 1, column 16: expected "%}" but found "blah"`},
 		{"number too big", "{{ 99999999999999999999 }}", "line 1, column 4: number is too big"},
 	}
 

@@ -111,6 +111,8 @@ func (p *parser) parseTag() (tree.Node, error) {
 		return p.parseFor(start)
 	case "set":
 		return p.parseSet(start)
+	case "include":
+		return p.parseInclude(start)
 	}
 
 	// an end word with no open tag, like a lonely {% endif %}
@@ -349,4 +351,36 @@ func errorAt(at token.Token, message string) error {
 
 func positionOf(at token.Token) tree.Position {
 	return tree.Position{Line: at.Line, Column: at.Column}
+}
+
+// parseInclude reads {% include name [ignore missing] [with context | without context] %}.
+// The parser stands just after the "include".
+func (p *parser) parseInclude(start token.Token) (tree.Node, error) {
+	name, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	node := &tree.Include{Position: positionOf(start), Name: name}
+
+	if p.skipWord("ignore") {
+		if err := p.expectWord("missing"); err != nil {
+			return nil, err
+		}
+		node.IgnoreMissing = true
+	}
+	if p.skipWord("with") {
+		if err := p.expectWord("context"); err != nil {
+			return nil, err
+		}
+	} else if p.skipWord("without") {
+		if err := p.expectWord("context"); err != nil {
+			return nil, err
+		}
+		node.WithoutContext = true
+	}
+
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return node, nil
 }

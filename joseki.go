@@ -8,11 +8,13 @@
 package joseki
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/kashifkhan0771/joseki/filters"
 	"github.com/kashifkhan0771/joseki/parse"
+	"github.com/kashifkhan0771/joseki/tree"
 )
 
 // Env holds what templates share: filters, tests and global values.
@@ -55,6 +57,20 @@ func (env *Env) SetLoader(loader Loader) {
 // so later calls with the same name return the same template.
 // A template that fails to load or parse is not kept.
 func (env *Env) Get(name string) (*Template, error) {
+	loaded, err := env.load(name)
+	var templateError *tree.Error
+	if errors.As(err, &templateError) {
+		return nil, toError(name, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("joseki: %w", err)
+	}
+	return loaded, nil
+}
+
+// load does the work of Get. Its errors are not wrapped yet,
+// so {% include %} can use them inside another template's error.
+func (env *Env) load(name string) (*Template, error) {
 	env.cacheLock.Lock()
 	cached, found := env.cache[name]
 	env.cacheLock.Unlock()
@@ -65,15 +81,19 @@ func (env *Env) Get(name string) (*Template, error) {
 	// load and parse without holding the lock, so a slow loader
 	// does not block Get for other templates
 	if env.loader == nil {
-		return nil, fmt.Errorf("joseki: cannot get %q: no loader set", name)
+		return nil, fmt.Errorf("can't load %q: no loader set", name)
 	}
 	source, err := env.loader.Load(name)
 	if err != nil {
-		return nil, fmt.Errorf("joseki: load %q: %w", name, err)
+		return nil, fmt.Errorf("load %q: %w", name, err)
 	}
 	nodes, err := parse.Template(source)
 	if err != nil {
-		return nil, toError(name, err)
+		var templateError *tree.Error
+		if errors.As(err, &templateError) {
+			templateError.File = name
+		}
+		return nil, err
 	}
 	loaded := &Template{env: env, name: name, nodes: nodes}
 
@@ -120,6 +140,15 @@ func (env *Env) AddTest(name string, function any) {
 // Data passed to Render wins over a global with the same name.
 func (env *Env) AddGlobal(name string, value any) {
 	env.globals[name] = value
+}
+
+// loadNodes loads a template for {% include %} and gives its parsed body.
+func (env *Env) loadNodes(name string) ([]tree.Node, error) {
+	loaded, err := env.load(name)
+	if err != nil {
+		return nil, err
+	}
+	return loaded.nodes, nil
 }
 
 // FromString reads a template from a string.

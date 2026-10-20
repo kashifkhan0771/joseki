@@ -6,8 +6,9 @@ Templates are read at run time, so they can come from files, a database or
 user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
-> **Status:** early work. Phase 1 (core rendering) is done. Template
-> inheritance, includes, macros, HTML escaping and sandboxing are still to come.
+> **Status:** early work. Phase 1 (core rendering) is done, and loaders and
+> `include` work. Template inheritance, macros, HTML escaping and sandboxing
+> are still to come.
 > The API may change.
 
 ## Example
@@ -77,6 +78,13 @@ Hi Ann Lee!
 {% for key, value in some_map %}...{% endfor %}
 
 {% set total = 0 %}
+
+{% include "card.html" %}                     {# needs a loader, see below #}
+{% include page ~ ".html" %}                  {# the name can be any value #}
+{% include ["custom.html", "default.html"] %} {# the first one found #}
+{% include "ad.html" ignore missing %}        {# nothing if not found #}
+{% include "footer.html" without context %}   {# sees only globals #}
+
 {% raw %}{{ not parsed }}{% endraw %}
 {%- trims whitespace -%}
 ```
@@ -130,6 +138,10 @@ page, err := env.Get("pages/home.html")
 - Names use `/`. Names that leave the folder, like `../secret`, are refused.
 - A missing template gives an error that matches `errors.Is(err, fs.ErrNotExist)`.
 - Write your own loader by giving a type a `Load(name string) (string, error)` method.
+- An included template sees the same data and values as the place it is
+  included from. Its own `{% set %}` values stay inside it. An error inside
+  it names that file. A template that includes itself, directly or through
+  others, is an `include loop` error.
 
 ## How Go data is read
 

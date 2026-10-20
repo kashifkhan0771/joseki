@@ -1,0 +1,155 @@
+[
+  {
+    "name": "basic include",
+    "template": "[{% include \"hello.html\" %}]",
+    "templates": {"hello.html": "Hello"},
+    "output": "[Hello]"
+  },
+  {
+    "name": "included template sees data",
+    "template": "{% include \"name.html\" %}",
+    "templates": {"name.html": "Hi {{ name }}"},
+    "data": {"name": "Ann"},
+    "output": "Hi Ann"
+  },
+  {
+    "name": "included template sees set and loop values",
+    "template": "{% set sign = \"!\" %}{% for item in [1, 2] %}{% include \"item.html\" %}{% endfor %}",
+    "templates": {"item.html": "{{ loop.index }}={{ item }}{{ sign }} "},
+    "output": "1=1! 2=2! "
+  },
+  {
+    "name": "set inside include does not leak out",
+    "template": "{% set x = 1 %}{% include \"set.html\" %}{{ x }}",
+    "templates": {"set.html": "{% set x = 2 %}{{ x }},"},
+    "output": "2,1"
+  },
+  {
+    "name": "name from a variable",
+    "template": "{% include page ~ \".html\" %}",
+    "templates": {"about.html": "About"},
+    "data": {"page": "about"},
+    "output": "About"
+  },
+  {
+    "name": "list uses the first template found",
+    "template": "{% include [\"custom.html\", \"default.html\", \"other.html\"] %}",
+    "templates": {"default.html": "Default", "other.html": "Other"},
+    "output": "Default"
+  },
+  {
+    "name": "ignore missing",
+    "template": "a{% include \"missing.html\" ignore missing %}b",
+    "templates": {},
+    "output": "ab"
+  },
+  {
+    "name": "ignore missing with a list",
+    "template": "a{% include [\"x.html\", \"y.html\"] ignore missing %}b",
+    "templates": {},
+    "output": "ab"
+  },
+  {
+    "name": "with context is the default",
+    "template": "{% include \"name.html\" with context %}",
+    "templates": {"name.html": "{{ name }}"},
+    "data": {"name": "Ann"},
+    "output": "Ann"
+  },
+  {
+    "name": "without context hides data and set values",
+    "template": "{% set y = 1 %}{% include \"show.html\" without context %}",
+    "templates": {"show.html": "[{{ name }}{{ y }}]"},
+    "data": {"name": "Ann"},
+    "output": "[]"
+  },
+  {
+    "name": "nested includes",
+    "template": "{% include \"a.html\" %}",
+    "templates": {"a.html": "a({% include \"b.html\" %})", "b.html": "b({% include \"c.html\" %})", "c.html": "c"},
+    "output": "a(b(c))"
+  },
+  {
+    "name": "same template included twice is fine",
+    "template": "{% include \"x.html\" %}{% include \"x.html\" %}",
+    "templates": {"x.html": "x"},
+    "output": "xx"
+  },
+  {
+    "name": "included template may include another twice",
+    "template": "{% include \"a.html\" %}",
+    "templates": {"a.html": "{% include \"b.html\" %}{% include \"b.html\" %}", "b.html": "b"},
+    "output": "bb"
+  },
+  {
+    "name": "template includes itself",
+    "template": "{% include \"a.html\" %}",
+    "templates": {"a.html": "{% include \"a.html\" %}"},
+    "error": "a.html, line 1, column 1: include loop: a.html includes a.html"
+  },
+  {
+    "name": "include loop through another template",
+    "template": "{% include \"a.html\" %}",
+    "templates": {"a.html": "A{% include \"b.html\" %}", "b.html": "\n B{% include \"a.html\" %}"},
+    "error": "b.html, line 2, column 3: include loop: a.html includes b.html includes a.html"
+  },
+  {
+    "name": "missing template",
+    "template": "\n{% include \"missing.html\" %}",
+    "templates": {},
+    "error": "line 2, column 1: template \"missing.html\" not found"
+  },
+  {
+    "name": "missing templates in a list",
+    "template": "{% include [\"a.html\", \"b.html\"] %}",
+    "templates": {},
+    "error": "line 1, column 1: none of the templates \"a.html\", \"b.html\" were found"
+  },
+  {
+    "name": "render error names the included file",
+    "template": "ok {% include \"bad.html\" %}",
+    "templates": {"bad.html": "\n{{ 1 / 0 }}"},
+    "error": "bad.html, line 2, column 6: can't divide by zero"
+  },
+  {
+    "name": "parse error names the included file",
+    "template": "{% include \"bad.html\" %}",
+    "templates": {"bad.html": "{% if x %}"},
+    "error": "bad.html, line 1, column 1: {% if %} is not closed, missing {% endif %}"
+  },
+  {
+    "name": "parse error is not hidden by ignore missing",
+    "template": "{% include \"bad.html\" ignore missing %}",
+    "templates": {"bad.html": "{{ }}"},
+    "error": "bad.html, line 1, column 4: expected a value but found \"}}\""
+  },
+  {
+    "name": "name must be a string",
+    "template": "{% include 5 %}",
+    "templates": {},
+    "error": "line 1, column 12: include needs a template name, got integer"
+  },
+  {
+    "name": "list names must be strings",
+    "template": "{% include [\"a.html\", none] %}",
+    "templates": {},
+    "error": "line 1, column 12: include needs a template name, got none"
+  },
+  {
+    "name": "name must not be empty",
+    "template": "{% include \"\" %}",
+    "templates": {},
+    "error": "line 1, column 12: include needs a template name, got an empty string"
+  },
+  {
+    "name": "list must not be empty",
+    "template": "{% include [] %}",
+    "templates": {},
+    "error": "line 1, column 12: include needs a template name, got an empty list"
+  },
+  {
+    "name": "include without a loader",
+    "template": "{% include \"a.html\" %}",
+    "error": "line 1, column 1: can't load \"a.html\": no loader set"
+  }
+]

@@ -12,12 +12,14 @@ import (
 
 // specCase is one test case from a file in testdata/spec.
 // A case gives either the expected output or the expected error, not both.
+// Templates holds other templates by name, for tags like {% include %}.
 type specCase struct {
-	Name     string         `json:"name"`
-	Template string         `json:"template"`
-	Data     map[string]any `json:"data"`
-	Output   *string        `json:"output"` // a pointer, so "" can be the expected output
-	Error    string         `json:"error"`
+	Name      string            `json:"name"`
+	Template  string            `json:"template"`
+	Templates map[string]string `json:"templates"`
+	Data      map[string]any    `json:"data"`
+	Output    *string           `json:"output"` // a pointer, so "" can be the expected output
+	Error     string            `json:"error"`
 }
 
 // TestSpec runs every case in testdata/spec/*.json.
@@ -43,6 +45,12 @@ func TestSpec(t *testing.T) {
 }
 
 func runSpecCase(t *testing.T, env *Env, test specCase) {
+	// a case with its own templates gets its own Env to load them from
+	if test.Templates != nil {
+		env = New()
+		env.SetLoader(MapLoader(test.Templates))
+	}
+
 	page, err := env.FromString(test.Template)
 	if err == nil {
 		var output string

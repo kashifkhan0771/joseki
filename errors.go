@@ -28,12 +28,17 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Err }
 
-// toError turns an error from inside the template into an *Error with the file name.
+// toError turns an error from inside the template into an *Error.
+// file is the template's name. It is used unless the error already names
+// its own file, like a problem inside an included template.
 // Other errors, like a failed write or a cancelled context, are returned as they are.
 func toError(file string, err error) error {
 	var templateError *tree.Error
 	if !errors.As(err, &templateError) {
 		return err
+	}
+	if templateError.File != "" {
+		file = templateError.File
 	}
 	return &Error{
 		File:    file,

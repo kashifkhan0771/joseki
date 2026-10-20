@@ -1,7 +1,7 @@
 // Package render walks the template tree and writes the output,
 // using the Go data passed in.
 //
-// This file renders the template body: text, {{ }}, if, for and set.
+// This file renders the template body: text, {{ }}, if, for, set and include.
 // expression.go works out values, and operators.go does the math.
 package render
 
@@ -10,6 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"slices"
+	"strings"
 
 	"github.com/kashifkhan0771/joseki/filters"
 	"github.com/kashifkhan0771/joseki/tree"
@@ -21,6 +24,12 @@ type Settings struct {
 	Filters map[string]filters.Filter
 	Tests   map[string]filters.Test
 	Globals map[string]any
+
+	// File is the name of the template being rendered, empty if it has none.
+	// Load gets another template by name, for {% include %}.
+	// It returns an error matching fs.ErrNotExist when there is no such template.
+	File string
+	Load func(name string) ([]tree.Node, error)
 }
 
 // Run renders the template tree to out.
@@ -33,6 +42,9 @@ func Run(ctx context.Context, out io.Writer, nodes []tree.Node, data any, settin
 		data:     data,
 		settings: settings,
 		scopes:   []map[string]any{{}},
+	}
+	if settings.File != "" {
+		r.files = []string{settings.File}
 	}
 	return r.renderNodes(nodes)
 }
@@ -47,6 +59,10 @@ type renderer struct {
 	// and loop variables. Each loop round adds a scope and removes it after,
 	// so a set inside a loop does not leak out. The last scope is the newest.
 	scopes []map[string]any
+
+	// files are the templates being rendered right now, the outer one first.
+	// An include of a file already in here would never end, so it is an error.
+	files []string
 }
 
 func (r *renderer) renderNodes(nodes []tree.Node) error {
@@ -95,6 +111,9 @@ func (r *renderer) renderNode(node tree.Node) error {
 		}
 		r.scopes[len(r.scopes)-1][node.Name] = result
 		return nil
+
+	case *tree.Include:
+		return r.renderInclude(node)
 	}
 	return fmt.Errorf("unknown node type %T", node)
 }
@@ -236,6 +255,104 @@ func loopInfo(i int, rounds []loopRound) map[string]any {
 		info["nextitem"] = rounds[i+1].item
 	}
 	return info
+}
+
+// renderInclude renders {% include %}: another template, in this place.
+func (r *renderer) renderInclude(node *tree.Include) error {
+	names, err := r.includeNames(node)
+	if err != nil {
+		return err
+	}
+	file, nodes, err := r.loadFirst(node, names)
+	if err != nil || file == "" {
+		return err
+	}
+	if slices.Contains(r.files, file) {
+		chain := strings.Join(append(r.files, file), " includes ")
+		return r.errorAt(node, fmt.Errorf("include loop: %s", chain))
+	}
+
+	// with context, the included template sees everything this one sees,
+	// and gets its own scope so its {% set %} values do not leak back out.
+	// Without context, it sees only globals.
+	savedScopes, savedData, savedFiles := r.scopes, r.data, r.files
+	if node.WithoutContext {
+		r.scopes = []map[string]any{{}}
+		r.data = nil
+	} else {
+		r.scopes = append(r.scopes, map[string]any{})
+	}
+	r.files = append(r.files, file)
+	err = r.renderNodes(nodes)
+	r.scopes, r.data, r.files = savedScopes, savedData, savedFiles
+
+	// a problem inside the included template belongs to that file
+	var templateError *tree.Error
+	if errors.As(err, &templateError) && templateError.File == "" {
+		templateError.File = file
+	}
+	return err
+}
+
+// includeNames works out which templates an include asks for:
+// one name, or a list of names to try in order.
+func (r *renderer) includeNames(node *tree.Include) ([]string, error) {
+	result, err := r.evaluate(node.Name)
+	if err != nil {
+		return nil, err
+	}
+	items := []any{result}
+	if value.IsList(result) {
+		items, _ = value.List(result)
+	}
+
+	var names []string
+	for _, item := range items {
+		name, isString := item.(string)
+		if !isString {
+			return nil, r.errorAt(node.Name, fmt.Errorf("include needs a template name, got %s", value.TypeName(item)))
+		}
+		if name == "" {
+			return nil, r.errorAt(node.Name, errors.New("include needs a template name, got an empty string"))
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return nil, r.errorAt(node.Name, errors.New("include needs a template name, got an empty list"))
+	}
+	return names, nil
+}
+
+// loadFirst loads the first of names that exists, and returns its name and nodes.
+// If none exist, it returns an error, or an empty name with "ignore missing".
+func (r *renderer) loadFirst(node *tree.Include, names []string) (string, []tree.Node, error) {
+	if r.settings.Load == nil {
+		return "", nil, r.errorAt(node, errors.New("can't include, no way to load templates"))
+	}
+	for _, name := range names {
+		nodes, err := r.settings.Load(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", nil, r.errorAt(node, err)
+		}
+		return name, nodes, nil
+	}
+
+	if node.IgnoreMissing {
+		return "", nil, nil
+	}
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = fmt.Sprintf("%q", name)
+	}
+	message := fmt.Sprintf("none of the templates %s were found", strings.Join(quoted, ", "))
+	if len(names) == 1 {
+		message = fmt.Sprintf("template %s not found", quoted[0])
+	}
+	// keep fs.ErrNotExist inside, so callers can check for it with errors.Is
+	return "", nil, &tree.Error{Position: node.Where(), Message: message, Err: fs.ErrNotExist}
 }
 
 // errorAt adds the template position to an error.
