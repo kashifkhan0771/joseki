@@ -246,7 +246,7 @@ func FuzzSandbox(f *testing.F) {
 		}
 		someone := &account{Name: "Ann"}
 		var out strings.Builder
-		page.Render(context.Background(), &out, map[string]any{"a": someone, "l": []any{3, "a", nil, 1.5}, "s": "héllo <b>"})
+		_ = page.Render(context.Background(), &out, map[string]any{"a": someone, "l": []any{3, "a", nil, 1.5}, "s": "héllo <b>"})
 		if out.Len() > 1000 {
 			t.Errorf("wrote %d bytes", out.Len())
 		}

@@ -1,0 +1,10 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        # messages for the terminal: there is nowhere to report a failure
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln

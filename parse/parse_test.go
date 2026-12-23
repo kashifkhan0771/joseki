@@ -363,6 +363,6 @@ func FuzzTemplate(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
-		Template(source)
+		_, _ = Template(source)
 	})
 }

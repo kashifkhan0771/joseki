@@ -207,11 +207,13 @@ func (m *matcher) matchBalanced(s, p int) int {
 	inside := 1
 	for i := s + 1; i < len(m.source); i++ {
 		m.state.step()
-		if m.source[i] == shut {
+		// shut comes first: in %bxx both are the same, and then it must close
+		switch m.source[i] {
+		case shut:
 			if inside--; inside == 0 {
 				return i + 1
 			}
-		} else if m.source[i] == open {
+		case open:
 			inside++
 		}
 	}

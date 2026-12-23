@@ -457,7 +457,7 @@ func FuzzScript(f *testing.F) {
 	f.Add("return setmetatable({}, {__concat = function(x, y) return y end}) .. a")
 	f.Fuzz(func(t *testing.T, code string) {
 		start := time.Now()
-		eval(code, Options{MaxInstructions: 10_000, MaxMemoryBytes: 1 << 20, Timeout: 100 * time.Millisecond}, "x=1 y=2", "b")
+		_, _ = eval(code, Options{MaxInstructions: 10_000, MaxMemoryBytes: 1 << 20, Timeout: 100 * time.Millisecond}, "x=1 y=2", "b")
 		if took := time.Since(start); took > 3*time.Second {
 			t.Errorf("took %v", took)
 		}

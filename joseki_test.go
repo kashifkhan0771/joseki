@@ -256,7 +256,7 @@ func FuzzRender(f *testing.F) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		page.Render(ctx, discard{}, data)
+		_ = page.Render(ctx, discard{}, data)
 	})
 }
 

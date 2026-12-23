@@ -17,7 +17,7 @@ type checkUser struct {
 	Nick    string `joseki:"nickname"`
 	Friends []*checkUser
 	Extra   any
-	private string
+	private string //nolint:unused // the checker must say it is not there
 }
 
 func (u *checkUser) Greet(word string) string     { return word + " " + u.Name }
