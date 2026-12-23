@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -48,18 +49,16 @@ func Attribute(object any, name string, sandbox *limits.Sandbox) (any, error) {
 }
 
 func structValue(original, inner reflect.Value, name string, sandbox *limits.Sandbox) (any, error) {
-	structType := inner.Type()
+	fields := fieldsOf(inner.Type())
 
 	// 1. a field with the tag joseki:"name"
-	for _, field := range reflect.VisibleFields(structType) {
-		if field.IsExported() && field.Tag.Get("joseki") == name {
-			return fieldValue(inner, field), nil
-		}
+	if field, found := fields.byTag[name]; found {
+		return fieldValue(inner, field), nil
 	}
 
 	// 2. and 3. the name as written, then with its first letter upper case
 	for _, candidate := range nameCandidates(name) {
-		if field, found := structType.FieldByName(candidate); found && field.IsExported() {
+		if field, found := fields.byName[candidate]; found {
 			return fieldValue(inner, field), nil
 		}
 		if method, found := findMethod(original, candidate); found {
@@ -67,6 +66,39 @@ func structValue(original, inner reflect.Value, name string, sandbox *limits.San
 		}
 	}
 	return Undefined{Name: name}, nil
+}
+
+// structFields holds the exported fields of a struct type.
+type structFields struct {
+	byTag  map[string]reflect.StructField // by the name in a joseki:"name" tag
+	byName map[string]reflect.StructField // by the name in Go
+}
+
+// fieldCache keeps the structFields of each type. Finding them again for every
+// {{ user.name }} was a large part of the time a render took.
+// It holds only types of the program, so a template can't make it grow.
+var fieldCache sync.Map // reflect.Type to *structFields
+
+func fieldsOf(structType reflect.Type) *structFields {
+	if cached, found := fieldCache.Load(structType); found {
+		return cached.(*structFields)
+	}
+	fields := &structFields{byTag: map[string]reflect.StructField{}, byName: map[string]reflect.StructField{}}
+	for _, field := range reflect.VisibleFields(structType) {
+		if !field.IsExported() {
+			continue
+		}
+		tag := field.Tag.Get("joseki")
+		if _, taken := fields.byTag[tag]; tag != "" && !taken {
+			fields.byTag[tag] = field
+		}
+		// a name that two embedded structs share can't be used, the same as in Go
+		if field, found := structType.FieldByName(field.Name); found && field.IsExported() {
+			fields.byName[field.Name] = field
+		}
+	}
+	fieldCache.Store(structType, fields)
+	return fields
 }
 
 // fieldValue reads a struct field.

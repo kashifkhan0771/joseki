@@ -243,8 +243,17 @@ func capturedText(text string, escaped bool) any {
 
 // loopRound is one round of a for loop.
 type loopRound struct {
-	names map[string]any // the loop names and their values for this round
-	item  any            // the item itself, for loop.previtem and loop.nextitem
+	values [2]any // the values for the loop names, the second one unused with one name
+	item   any    // the item itself, for loop.previtem and loop.nextitem
+}
+
+// scope gives a new scope with the loop names and their values.
+func (round loopRound) scope(names []string) map[string]any {
+	scope := make(map[string]any, len(names)+1) // one more for "loop"
+	for i, name := range names {
+		scope[name] = round.values[i]
+	}
+	return scope
 }
 
 // renderFor renders {% for %}. It first collects all rounds,
@@ -274,9 +283,9 @@ func (r *renderer) renderFor(node *tree.For) error {
 			return err
 		}
 
-		scope := map[string]any{"loop": loopInfo(i, rounds)}
-		for name, item := range round.names {
-			scope[name] = item
+		scope := round.scope(node.Names)
+		if _, taken := scope["loop"]; !taken {
+			scope["loop"] = &loopState{position: i, rounds: rounds}
 		}
 		r.scopes = append(r.scopes, scope)
 		err := r.renderNodes(node.Body)
@@ -295,25 +304,25 @@ func (r *renderer) renderFor(node *tree.For) error {
 //   - a map gives each key and value: {% for key, value in map %}
 //   - a list must hold pairs, which are split: {% for a, b in [[1, 2], [3, 4]] %}
 func (r *renderer) loopRounds(node *tree.For, items any) ([]loopRound, error) {
-	var rounds []loopRound
-
 	keys, values, isMap := value.MapItems(items)
+	var rounds []loopRound
 	if isMap && len(node.Names) == 2 {
+		rounds = make([]loopRound, len(keys))
 		for i, key := range keys {
-			names := map[string]any{node.Names[0]: key, node.Names[1]: values[i]}
-			rounds = append(rounds, loopRound{names: names, item: []any{key, values[i]}})
+			rounds[i] = loopRound{values: [2]any{key, values[i]}, item: []any{key, values[i]}}
 		}
 	} else {
 		list, ok := value.List(items)
 		if !ok {
 			return nil, r.errorAt(node.Items, fmt.Errorf("can't loop over %s", value.TypeName(items)))
 		}
-		for _, item := range list {
-			names, err := r.loopNames(node, item)
+		rounds = make([]loopRound, len(list))
+		for i, item := range list {
+			values, err := r.loopValues(node, item)
 			if err != nil {
 				return nil, err
 			}
-			rounds = append(rounds, loopRound{names: names, item: item})
+			rounds[i] = loopRound{values: values, item: item}
 		}
 	}
 
@@ -323,16 +332,16 @@ func (r *renderer) loopRounds(node *tree.For, items any) ([]loopRound, error) {
 	return r.filterRounds(node, rounds)
 }
 
-// loopNames gives the loop names their values for one item.
-func (r *renderer) loopNames(node *tree.For, item any) (map[string]any, error) {
+// loopValues gives the values for the loop names for one item.
+func (r *renderer) loopValues(node *tree.For, item any) ([2]any, error) {
 	if len(node.Names) == 1 {
-		return map[string]any{node.Names[0]: item}, nil
+		return [2]any{item}, nil
 	}
 	pair, ok := value.List(item)
 	if !ok || len(pair) != 2 {
-		return nil, r.errorAt(node, fmt.Errorf("can't split %s into two names, need a pair", value.TypeName(item)))
+		return [2]any{}, r.errorAt(node, fmt.Errorf("can't split %s into two names, need a pair", value.TypeName(item)))
 	}
-	return map[string]any{node.Names[0]: pair[0], node.Names[1]: pair[1]}, nil
+	return [2]any{pair[0], pair[1]}, nil
 }
 
 // filterRounds keeps only the rounds where the loop's "if" is true.
@@ -345,7 +354,7 @@ func (r *renderer) filterRounds(node *tree.For, rounds []loopRound) ([]loopRound
 		if err := r.ctx.Err(); err != nil {
 			return nil, err
 		}
-		r.scopes = append(r.scopes, round.names)
+		r.scopes = append(r.scopes, round.scope(node.Names))
 		condition, err := r.evaluate(node.Filter)
 		r.scopes = r.scopes[:len(r.scopes)-1]
 		if err != nil {
@@ -358,35 +367,67 @@ func (r *renderer) filterRounds(node *tree.For, rounds []loopRound) ([]loopRound
 	return kept, nil
 }
 
-// loopInfo builds the "loop" variable for round i.
-func loopInfo(i int, rounds []loopRound) map[string]any {
-	count := len(rounds)
-	info := map[string]any{
-		"index":     int64(i + 1),
-		"index0":    int64(i),
-		"revindex":  int64(count - i),
-		"revindex0": int64(count - i - 1),
-		"first":     i == 0,
-		"last":      i == count-1,
-		"length":    int64(count),
-		"previtem":  value.Undefined{Name: "previtem"},
-		"nextitem":  value.Undefined{Name: "nextitem"},
+// loopState is the "loop" variable of one round. Most loops use one or two of
+// its values, or none, so they are worked out only when asked for.
+type loopState struct {
+	position int
+	rounds   []loopRound
+	info     map[string]any // set by all
+}
 
+// attribute gives loop.name.
+func (l *loopState) attribute(name string) any {
+	count := len(l.rounds)
+	switch name {
+	case "index":
+		return int64(l.position + 1)
+	case "index0":
+		return int64(l.position)
+	case "revindex":
+		return int64(count - l.position)
+	case "revindex0":
+		return int64(count - l.position - 1)
+	case "first":
+		return l.position == 0
+	case "last":
+		return l.position == count-1
+	case "length":
+		return int64(count)
+	case "previtem":
+		if l.position > 0 {
+			return l.rounds[l.position-1].item
+		}
+	case "nextitem":
+		if l.position < count-1 {
+			return l.rounds[l.position+1].item
+		}
+	case "cycle":
 		// loop.cycle("odd", "even") picks the next value each round
-		"cycle": func(choices ...any) any {
+		return func(choices ...any) any {
 			if len(choices) == 0 {
 				return value.Undefined{Name: "cycle"}
 			}
-			return choices[i%len(choices)]
-		},
+			return choices[l.position%len(choices)]
+		}
 	}
-	if i > 0 {
-		info["previtem"] = rounds[i-1].item
+	return value.Undefined{Name: name}
+}
+
+// loopNames are all the names in the "loop" variable.
+var loopNames = []string{
+	"index", "index0", "revindex", "revindex0", "first", "last", "length", "previtem", "nextitem", "cycle",
+}
+
+// all gives the whole "loop" variable as a map, for templates that use it
+// without a name after it, like {{ loop["index"] }} or {% set outer = loop %}.
+func (l *loopState) all() map[string]any {
+	if l.info == nil {
+		l.info = make(map[string]any, len(loopNames))
+		for _, name := range loopNames {
+			l.info[name] = l.attribute(name)
+		}
 	}
-	if i < count-1 {
-		info["nextitem"] = rounds[i+1].item
-	}
-	return info
+	return l.info
 }
 
 // renderInclude renders {% include %}: another template, in this place.

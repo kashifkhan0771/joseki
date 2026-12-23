@@ -55,6 +55,9 @@ func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error)
 		if err != nil {
 			return nil, r.errorAt(e, err)
 		}
+		if loop, isLoop := result.(*loopState); isLoop {
+			return loop.all(), nil
+		}
 		return result, nil
 
 	case *tree.List:
@@ -87,6 +90,9 @@ func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error)
 		return r.checkBuilt(e, result)
 
 	case *tree.Attribute:
+		if loop, isLoop := r.findLoop(e.Object); isLoop {
+			return loop.attribute(e.Name), nil
+		}
 		object, err := r.evaluate(e.Object)
 		if err != nil {
 			return nil, err
@@ -163,6 +169,21 @@ func (r *renderer) lookup(name string) (any, error) {
 		return global, nil
 	}
 	return value.Undefined{Name: name}, nil
+}
+
+// findLoop checks if an expression is the "loop" variable of a for loop.
+func (r *renderer) findLoop(expression tree.Expression) (*loopState, bool) {
+	variable, isVariable := expression.(*tree.Variable)
+	if !isVariable || variable.Name != "loop" {
+		return nil, false
+	}
+	for i := len(r.scopes) - 1; i >= 0; i-- {
+		if found, ok := r.scopes[i]["loop"]; ok {
+			loop, isLoop := found.(*loopState)
+			return loop, isLoop
+		}
+	}
+	return nil, false
 }
 
 // evaluateTwo works out two expressions, one after the other.

@@ -284,6 +284,20 @@ What the sandbox does not do:
 
 A render that is stopped may already have written a part of the page.
 
+## Speed
+
+A page with 100 users, two loops and escaped values, on an Apple M3 Pro:
+
+| | Render | Parse |
+|---|---|---|
+| Jet | 86 µs | 20 µs |
+| pongo2 | 145 µs | 6 µs |
+| **Joseki** | 154 µs | 4 µs |
+| `html/template` | 231 µs | 6 µs |
+
+Run them with `cd benchmarks && go test -bench . -benchmem`. Every engine writes the
+same page there, but one page says little about yours.
+
 ## How Go data is read
 
 - **Structs:** for `user.name`, Joseki looks for a field tagged
@@ -332,7 +346,10 @@ A render that is stopped may already have written a part of the page.
 
 ```
 go test ./...
+cd benchmarks && go test ./...
 ```
+
+`benchmarks` is a module of its own, so the first line does not run it.
 
 Most behavior is covered by data-driven cases in `testdata/spec/*.json`.
 Each case has a template, optional data, and the expected output or error.
