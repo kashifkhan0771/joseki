@@ -15,12 +15,15 @@ import (
 // Templates holds other templates by name, for tags like {% include %}.
 // Escape runs the case with the default escaping. Without it escaping is off,
 // so cases about other things can print any text.
+// Strict runs the case in strict mode.
+// Error is the message without the snippet. errors_test.go checks those.
 type specCase struct {
 	Name      string            `json:"name"`
 	Template  string            `json:"template"`
 	Templates map[string]string `json:"templates"`
 	Data      map[string]any    `json:"data"`
 	Escape    bool              `json:"escape"`
+	Strict    bool              `json:"strict"`
 	Output    *string           `json:"output"` // a pointer, so "" can be the expected output
 	Error     string            `json:"error"`
 }
@@ -51,6 +54,7 @@ func runSpecCase(t *testing.T, test specCase) {
 	if test.Templates != nil {
 		env.SetLoader(MapLoader(test.Templates))
 	}
+	env.SetStrict(test.Strict)
 	if !test.Escape {
 		env.SetAutoescape(EscapeNever)
 	}
@@ -72,8 +76,8 @@ func runSpecCase(t *testing.T, test specCase) {
 		t.Errorf("unexpected error: %v", err)
 	case err == nil:
 		t.Errorf("expected error %q, got none", test.Error)
-	case err.Error() != test.Error:
-		t.Errorf("\n got error: %s\nwant error: %s", err, test.Error)
+	case withoutSnippet(err) != test.Error:
+		t.Errorf("\n got error: %s\nwant error: %s", withoutSnippet(err), test.Error)
 	}
 }
 

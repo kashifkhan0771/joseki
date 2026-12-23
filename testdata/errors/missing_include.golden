@@ -1,0 +1,3 @@
+page.html, line 2, column 3: template "nope.html" not found
+  2 |   {% include 'nope.html' %}
+    |   ^

@@ -1,0 +1,3 @@
+line 1, column 18: can't divide by zero
+  1 | héllo wörld {{ 1 / 0 }}
+    |                  ^

@@ -46,6 +46,9 @@ type Env struct {
 	// escapes says if a template escapes what it prints, by its name
 	escapes func(name string) bool
 
+	// strict makes using a missing value an error
+	strict bool
+
 	// templates already loaded by Get, by name.
 	// The lock guards the map, because Get can run from many goroutines.
 	cacheLock sync.Mutex
@@ -82,6 +85,13 @@ func (env *Env) SetAutoescape(escapes func(name string) bool) {
 	env.escapes = escapes
 }
 
+// SetStrict makes using a missing value an error, instead of empty text.
+// It catches misspelled names. A template can still ask about a value that
+// may be missing, with "is defined", "is undefined" or the default filter.
+func (env *Env) SetStrict(strict bool) {
+	env.strict = strict
+}
+
 // Get loads the template with this name, parses it and keeps it,
 // so later calls with the same name return the same template.
 // A template that fails to load or parse is not kept.
@@ -89,7 +99,7 @@ func (env *Env) Get(name string) (*Template, error) {
 	loaded, err := env.load(name)
 	var templateError *tree.Error
 	if errors.As(err, &templateError) {
-		return nil, toError(name, err)
+		return nil, env.toError(&Template{name: name}, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("joseki: %w", err)
@@ -120,11 +130,11 @@ func (env *Env) load(name string) (*Template, error) {
 	if err != nil {
 		var templateError *tree.Error
 		if errors.As(err, &templateError) {
-			templateError.File = name
+			templateError.File, templateError.Source = name, source
 		}
 		return nil, err
 	}
-	loaded := &Template{env: env, name: name, parsed: parsed}
+	loaded := &Template{env: env, name: name, source: source, parsed: parsed}
 
 	// two goroutines may load the same name at once;
 	// keep whichever finished first so every caller gets the same template
@@ -182,9 +192,11 @@ func (env *Env) loadParsed(name string) (*tree.Template, error) {
 
 // FromString reads a template from a string.
 func (env *Env) FromString(source string) (*Template, error) {
+	page := &Template{env: env, source: source}
 	parsed, err := parse.Template(source)
 	if err != nil {
-		return nil, toError("", err)
+		return nil, env.toError(page, err)
 	}
-	return &Template{env: env, parsed: parsed}, nil
+	page.parsed = parsed
+	return page, nil
 }

@@ -1,0 +1,3 @@
+page.html, line 2, column 14: unknown filter "nope"
+  2 | <p>{{ name | nope }}</p>
+    |              ^

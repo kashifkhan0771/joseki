@@ -1,0 +1,3 @@
+line 1, column 13: can't divide by zero
+  1 |   [31m {{ 1 / 0 }}
+    |             ^

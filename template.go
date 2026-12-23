@@ -13,6 +13,7 @@ import (
 type Template struct {
 	env    *Env
 	name   string
+	source string
 	parsed *tree.Template
 }
 
@@ -25,11 +26,12 @@ func (t *Template) Render(ctx context.Context, out io.Writer, data any) error {
 		Tests:   t.env.tests,
 		Globals: t.env.globals,
 		Escapes: t.env.escapes,
+		Strict:  t.env.strict,
 		File:    t.name,
 		Load:    t.env.loadParsed,
 	}
 	err := render.Run(ctx, out, t.parsed, data, settings)
-	return toError(t.name, err)
+	return t.env.toError(t, err)
 }
 
 // RenderString renders the template and returns the result as a string.

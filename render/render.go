@@ -32,6 +32,9 @@ type Settings struct {
 	// Escapes says if the template with this name escapes what it prints.
 	Escapes func(name string) bool
 
+	// Strict makes using a missing value an error.
+	Strict bool
+
 	// File is the name of the template being rendered, empty if it has none.
 	// Load gets another template by name, for tags like {% include %} and {% extends %}.
 	// It returns an error matching fs.ErrNotExist when there is no such template.
@@ -41,7 +44,8 @@ type Settings struct {
 
 // Run renders the template to out.
 // Names are looked up in this order: values set inside the template,
-// then data, then globals. Missing names give an Undefined value.
+// then data, then globals. Missing names give an Undefined value,
+// or an error in strict mode.
 func Run(ctx context.Context, out io.Writer, template *tree.Template, data any, settings Settings) error {
 	r := &renderer{
 		ctx:      ctx,

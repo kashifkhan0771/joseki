@@ -7,8 +7,8 @@ user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
 > **Status:** early work. Phase 1 (core rendering) and phase 2 (loaders,
-> includes, inheritance and macros) and phase 3 (HTML escaping) are done.
-> Sandboxing is still to come.
+> includes, inheritance and macros), phase 3 (HTML escaping) and phase 4
+> (error messages and strict mode) are done. Sandboxing is still to come.
 > The API may change.
 
 ## Example
@@ -195,8 +195,32 @@ text, err := page.RenderString(ctx, data)
 - Add filters, tests, globals and the loader before rendering. Rendering a template
   from many goroutines at once is safe.
 - `ctx` is checked in loops, so a timeout or cancel stops a long render.
-- Errors are `*joseki.Error` with `Line`, `Column` and `Message`.
-  An error returned by your Go function can be found with `errors.Is`.
+
+### Errors
+
+Errors are `*joseki.Error`, with `File`, `Line`, `Column`, `Message` and
+`Snippet`. Printed, they show the line and the place:
+
+```
+page.html, line 2, column 14: unknown filter "nope"
+  2 | <p>{{ name | nope }}</p>
+    |              ^
+```
+
+An error returned by your Go function can be found with `errors.Is`.
+The snippet shows template source, so log errors, and don't show them to
+visitors.
+
+A missing value prints as empty text. To catch misspelled names, turn on
+strict mode, where using a missing value is an error:
+
+```go
+env.SetStrict(true)
+```
+
+For a value that may be missing, use `{% if name is defined %}` or
+`{{ name | default("guest") }}`. An inline `if` with no `else` also needs one:
+`{{ "x" if ok else "" }}`.
 
 ### Loading templates by name
 
@@ -228,7 +252,7 @@ page, err := env.Get("pages/home.html")
 - **Lists and strings:** `items[0]`, `items[-1]`, slices, loops, `length`.
 - **True or false:** `nil`, missing values, `false`, zero numbers, and empty
   strings, lists and maps are false. Everything else is true.
-- **Missing values** print as empty text.
+- **Missing values** print as empty text, or are errors in strict mode.
 
 ## Differences from Jinja
 
@@ -243,6 +267,8 @@ page, err := env.Get("pages/home.html")
   the place using it, not only on the file name.
 - `{% autoescape %}` takes only `true` or `false`, and a `{% set %}` inside it
   is still there after it.
+- Strict mode checks a value as soon as it is used, also in `{% set %}`, as an
+  argument, and before `is none`. Jinja waits until it is printed or compared.
 - `{% extends %}` must come first in the template. Its name is one string, not a list.
 - Blocks see the loop variables around them, without `scoped`.
 - In a page that extends another, and in an imported file, only `set`, `macro`,
@@ -264,3 +290,5 @@ go test ./...
 
 Most behavior is covered by data-driven cases in `testdata/spec/*.json`.
 Each case has a template, optional data, and the expected output or error.
+The full text of errors is in `testdata/errors/*.golden`. To write those files
+again after a change, run `go test -run TestErrorText -update .`

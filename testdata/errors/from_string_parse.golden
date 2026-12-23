@@ -1,0 +1,3 @@
+line 1, column 4: tag is not closed, missing }}
+  1 | Hi {{ name }
+    |    ^

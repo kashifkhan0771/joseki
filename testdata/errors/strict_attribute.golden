@@ -1,0 +1,3 @@
+page.html, line 1, column 12: "nmae" is undefined
+  1 | Hi {{ user.nmae | upper }}!
+    |            ^

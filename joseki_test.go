@@ -132,8 +132,8 @@ func TestRenderErrors(t *testing.T) {
 			if !errors.As(err, &templateError) {
 				t.Fatalf("expected *joseki.Error, got %T: %v", err, err)
 			}
-			if err.Error() != test.want {
-				t.Errorf("\n got: %s\nwant: %s", err, test.want)
+			if got := withoutSnippet(err); got != test.want {
+				t.Errorf("\n got: %s\nwant: %s", got, test.want)
 			}
 		})
 	}

@@ -1,0 +1,3 @@
+card.html, line 2, column 6: expected a value but found "}}"
+  2 |   {{ }}
+    |      ^

@@ -20,9 +20,12 @@ func (p Position) Where() Position { return p }
 // Err holds the first error when there is one, like an error from a Go function.
 // File is the template the problem is in. It is set when the problem is in
 // a template loaded by name, like one used by {% include %} or {% extends %}.
+// Source is the text of that template, set when it could not be parsed.
+// After that nobody else has the text, and it is needed to show the bad line.
 type Error struct {
 	Position
 	File    string
+	Source  string
 	Message string
 	Err     error
 }

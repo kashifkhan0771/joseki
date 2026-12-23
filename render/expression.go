@@ -1,6 +1,7 @@
 package render
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -9,7 +10,35 @@ import (
 )
 
 // evaluate works out the value of an expression.
+// In strict mode a missing value is an error.
 func (r *renderer) evaluate(expression tree.Expression) (any, error) {
+	result, err := r.evaluateMaybeMissing(expression)
+	if err != nil {
+		return nil, err
+	}
+	missing, isMissing := result.(value.Undefined)
+	if !isMissing || !r.settings.Strict {
+		return result, nil
+	}
+	if missing.Name == "" {
+		return nil, r.errorAt(expression, errors.New("this gives no value"))
+	}
+	return nil, r.errorAt(expression, fmt.Errorf("%q is undefined", missing.Name))
+}
+
+// evaluateInput works out the value a filter or test is used on.
+// handlesMissing is for the few that are there to deal with a missing value,
+// so it is not an error for them, even in strict mode.
+func (r *renderer) evaluateInput(input tree.Expression, handlesMissing bool) (any, error) {
+	if handlesMissing {
+		return r.evaluateMaybeMissing(input)
+	}
+	return r.evaluate(input)
+}
+
+// evaluateMaybeMissing works out the value of an expression.
+// The result is Undefined when it is missing, also in strict mode.
+func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error) {
 	switch e := expression.(type) {
 	case *tree.Literal:
 		return e.Value, nil
@@ -223,7 +252,7 @@ func (r *renderer) evaluateFilter(e *tree.Filter) (any, error) {
 	if !found {
 		return nil, r.errorAt(e, fmt.Errorf("unknown filter %q", e.Name))
 	}
-	input, err := r.evaluate(e.Value)
+	input, err := r.evaluateInput(e.Value, e.Name == "default" || e.Name == "d")
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +273,7 @@ func (r *renderer) evaluateTest(e *tree.Test) (any, error) {
 	if !found {
 		return nil, r.errorAt(e, fmt.Errorf("unknown test %q", e.Name))
 	}
-	input, err := r.evaluate(e.Value)
+	input, err := r.evaluateInput(e.Value, e.Name == "defined" || e.Name == "undefined")
 	if err != nil {
 		return nil, err
 	}
