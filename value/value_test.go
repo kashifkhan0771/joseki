@@ -307,3 +307,42 @@ func TestCompareTimes(t *testing.T) {
 		t.Error("a time and a number can't be compared")
 	}
 }
+
+type link struct {
+	URL     string
+	ID      int
+	Id      int
+	HomeURL string
+}
+
+func (link) HTML() string { return "<a>" }
+
+func TestUpperCaseNames(t *testing.T) {
+	object := link{URL: "/x", ID: 1, Id: 2, HomeURL: "/home"}
+	tests := []struct {
+		name string
+		want any
+	}{
+		{"url", "/x"},
+		{"URL", "/x"},
+		{"Url", "/x"},
+		{"html", "<a>"},
+		{"id", 2}, // Id is closer to the written name than ID
+		{"ID", 1},
+		{"homeURL", "/home"},
+		{"homeUrl", Undefined{Name: "homeUrl"}},
+	}
+	for _, test := range tests {
+		got, err := Attribute(object, test.name, nil)
+		if err != nil || got != test.want {
+			t.Errorf("%s: got %v, %v, want %v", test.name, got, err, test.want)
+		}
+		// the checker must agree with rendering
+		if _, found, _ := AttributeType(reflect.TypeOf(object), test.name); found == IsUndefined(got) {
+			t.Errorf("%s: AttributeType says found is %v", test.name, found)
+		}
+	}
+	if _, found := Method(object, "html"); !found {
+		t.Error("html() should find the method HTML")
+	}
+}

@@ -28,7 +28,7 @@ func AttributeType(t reflect.Type, name string) (result reflect.Type, found, isM
 	if field, found := fields.byTag[name]; found {
 		return KnownType(field.Type), true, false
 	}
-	for _, candidate := range nameCandidates(name) {
+	for candidate := range nameCandidates(name) {
 		if field, found := fields.byName[candidate]; found {
 			return KnownType(field.Type), true, false
 		}
@@ -48,7 +48,7 @@ func MethodResult(t reflect.Type, name string) (result reflect.Type, found bool)
 	if t == nil {
 		return nil, false
 	}
-	for _, candidate := range nameCandidates(name) {
+	for candidate := range nameCandidates(name) {
 		if method, found := methodOfType(t, candidate); found {
 			return resultType(method.Type), true
 		}

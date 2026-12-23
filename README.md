@@ -379,9 +379,9 @@ same page there, but one page says little about yours.
 ## How Go data is read
 
 - **Structs:** for `user.name`, Joseki looks for a field tagged
-  `joseki:"name"`, then a field or method named `name`, then one named `Name`.
-  Only the first letter changes, so a field `URL` is `link.URL`, not `link.url`,
-  unless it has the tag `joseki:"url"`.
+  `joseki:"name"`, then a field or method named `name`, then `Name`, then `NAME`.
+  The last one is for Go names like `URL` and `ID`: `link.url` and `user.id` work.
+  A name with such a part inside, like `HomeURL`, is `user.homeURL`.
   Methods with no arguments are called. Methods with arguments can be called
   from the template: `{{ user.greet("hi") }}`. The sandbox turns methods off.
 - **Maps:** `m.key` and `m["key"]`. Other key types work with `m[1]`.

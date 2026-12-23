@@ -2,6 +2,7 @@ package value
 
 import (
 	"fmt"
+	"iter"
 	"reflect"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ import (
 //  1. an exported field with the tag joseki:"name"
 //  2. a field or method called exactly "name"
 //  3. a field or method called "Name" (first letter made upper case)
+//  4. a field or method called "NAME" (all upper case, for names like URL and ID)
 //
 // Methods with no arguments are called, and their result is returned.
 // Methods that take arguments are returned as functions, so they can be called later.
@@ -40,7 +42,7 @@ func Attribute(object any, name string, sandbox *limits.Sandbox) (any, error) {
 	}
 
 	// other types can still have methods, like a named slice type
-	for _, candidate := range nameCandidates(name) {
+	for candidate := range nameCandidates(name) {
 		if method, found := findMethod(original, candidate); found {
 			return useMethod(method, candidate, sandbox)
 		}
@@ -56,8 +58,8 @@ func structValue(original, inner reflect.Value, name string, sandbox *limits.San
 		return fieldValue(inner, field), nil
 	}
 
-	// 2. and 3. the name as written, then with its first letter upper case
-	for _, candidate := range nameCandidates(name) {
+	// 2. to 4. the name as written, then with upper case letters
+	for candidate := range nameCandidates(name) {
 		if field, found := fields.byName[candidate]; found {
 			return fieldValue(inner, field), nil
 		}
@@ -123,14 +125,14 @@ func useMethod(method reflect.Value, name string, sandbox *limits.Sandbox) (any,
 	return method.Interface(), nil
 }
 
-// Method finds a method by name, as written or with the first letter upper case.
+// Method finds a method by name, with the same upper case rules as Attribute.
 // It is used for calls with arguments, like user.greet("hi").
 func Method(object any, name string) (reflect.Value, bool) {
 	original := reflect.ValueOf(object)
 	if !original.IsValid() || IsUndefined(object) {
 		return reflect.Value{}, false
 	}
-	for _, candidate := range nameCandidates(name) {
+	for candidate := range nameCandidates(name) {
 		if method, found := findMethod(original, candidate); found {
 			return method, true
 		}
@@ -157,15 +159,24 @@ func findMethod(original reflect.Value, name string) (reflect.Value, bool) {
 	return reflect.Value{}, false
 }
 
-// nameCandidates returns the name as written, and the name with its
-// first letter upper case when that is different: "name" gives "name", "Name".
-func nameCandidates(name string) []string {
-	first, size := utf8.DecodeRuneInString(name)
-	upper := string(unicode.ToUpper(first)) + name[size:]
-	if upper == name {
-		return []string{name}
+// nameCandidates gives the Go names to look for, in order: the name as
+// written, with its first letter upper case, and all in upper case.
+// So "name" finds Name, and "url" finds URL.
+// Each one is made only when the ones before it were not found.
+func nameCandidates(name string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if !yield(name) {
+			return
+		}
+		first, size := utf8.DecodeRuneInString(name)
+		capitalized := string(unicode.ToUpper(first)) + name[size:]
+		if capitalized != name && !yield(capitalized) {
+			return
+		}
+		if upper := strings.ToUpper(name); upper != name && upper != capitalized {
+			yield(upper)
+		}
 	}
-	return []string{name, upper}
 }
 
 // Index gets object[key].
