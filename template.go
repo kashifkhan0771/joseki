@@ -21,7 +21,13 @@ type Template struct {
 // data is usually a map[string]any or a struct.
 // ctx can stop a long render early, for example with a timeout.
 func (t *Template) Render(ctx context.Context, out io.Writer, data any) error {
-	settings := render.Settings{
+	err := render.Run(ctx, out, t.parsed, data, t.settings())
+	return t.env.toError(t, err)
+}
+
+// settings are what rendering and checking need to know from the Env.
+func (t *Template) settings() render.Settings {
+	return render.Settings{
 		Filters: t.env.filters,
 		Tests:   t.env.tests,
 		Globals: t.env.globals,
@@ -31,8 +37,6 @@ func (t *Template) Render(ctx context.Context, out io.Writer, data any) error {
 		File:    t.name,
 		Load:    t.env.loadParsed,
 	}
-	err := render.Run(ctx, out, t.parsed, data, settings)
-	return t.env.toError(t, err)
 }
 
 // RenderString renders the template and returns the result as a string.

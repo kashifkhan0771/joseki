@@ -7,8 +7,7 @@ user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
 > **Status:** early work. Everything below works and is tested, but few
-> programs have used it yet. A static checker, a
-> command line tool and Lua extensions are still to come. The API may change.
+> programs have used it yet. Lua extensions are still to come. The API may change.
 
 ## Example
 
@@ -283,6 +282,41 @@ What the sandbox does not do:
   Escaping protects the page from the data, not from the template.
 
 A render that is stopped may already have written a part of the page.
+
+### Finding mistakes early
+
+`Check` looks for mistakes without rendering, given the Go type of the data. A
+test that checks every page is a good place for it:
+
+```go
+for _, problem := range joseki.Check(page, reflect.TypeOf(PageData{})) {
+	t.Error(problem) // page.html, line 3, column 9: main.User has no "nmae"
+}
+```
+
+It finds names, fields and methods that don't exist, unknown filters and tests,
+missing templates, blocks no parent has, wrong macro arguments, and loops over
+things that can't be looped over. It follows templates that are extended,
+included or imported by a fixed name.
+
+It says nothing about what it can't know, like the values in a
+`map[string]any`, so a clean check is not a promise. A name used only inside
+`{% if name is defined %}` is fine. With `nil` as the type, names are not checked.
+
+## Command line
+
+```
+go install github.com/kashifkhan0771/joseki/cmd/joseki@latest
+
+joseki render -dir templates -data page.json home.html
+joseki check -dir templates -filters slugify home.html pages/about.html
+```
+
+`render` reads its data from a JSON file, or from standard input with `-data -`.
+It also has `-strict` and `-no-escape`. `check` can't know your Go types, so it
+finds everything `Check` does except wrong names. Tell it about filters and
+tests your program adds with `-filters` and `-tests`. The exit code is 1 when
+there is a problem.
 
 ## Speed
 
