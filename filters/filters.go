@@ -22,6 +22,7 @@ type Test func(input any, arguments value.Arguments) (bool, error)
 // Each call gives a fresh map, so changing it does not change anyone else's.
 func Builtin() map[string]Filter {
 	return map[string]Filter{
+		"date":      date,
 		"default":   defaultFilter,
 		"d":         defaultFilter,
 		"e":         escapeFilter,

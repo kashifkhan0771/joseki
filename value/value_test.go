@@ -288,3 +288,22 @@ func TestTextSize(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareTimes(t *testing.T) {
+	early := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	late := early.Add(time.Hour)
+	sameMoment := early.In(time.FixedZone("PKT", 5*3600))
+
+	if order, err := Compare(early, &late); order != -1 || err != nil {
+		t.Errorf("got %d, %v, want -1", order, err)
+	}
+	if order, err := Compare(late, early); order != 1 || err != nil {
+		t.Errorf("got %d, %v, want 1", order, err)
+	}
+	if !Equal(early, sameMoment) || Equal(early, late) {
+		t.Error("times must be equal only when they are the same moment")
+	}
+	if _, err := Compare(early, 1); err == nil {
+		t.Error("a time and a number can't be compared")
+	}
+}

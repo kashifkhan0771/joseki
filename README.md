@@ -6,10 +6,9 @@ Templates are read at run time, so they can come from files, a database or
 user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
-> **Status:** early work. Core rendering, loaders, inheritance, macros, HTML
-> escaping, error messages, strict mode and the sandbox are done. A static
-> checker, a command line tool and Lua extensions are still to come.
-> The API may change.
+> **Status:** early work. Everything below works and is tested, but few
+> programs have used it yet. A static checker, a
+> command line tool and Lua extensions are still to come. The API may change.
 
 ## Example
 
@@ -133,9 +132,15 @@ and its text is not shown. Pass what a macro needs as arguments.
 **Loop variables:** `loop.index`, `index0`, `revindex`, `revindex0`,
 `first`, `last`, `length`, `previtem`, `nextitem`, `cycle(...)`.
 
-**Filters:** `default` (`d`), `escape` (`e`), `first`, `float`, `int`, `join`, `last`,
+**Filters:** `date`, `default` (`d`), `escape` (`e`), `first`, `float`, `int`, `join`, `last`,
 `length`, `list`, `lower`, `replace`, `reverse`, `round`, `safe`, `sort`, `string`,
 `title`, `trim`, `truncate`, `upper`, `urlencode`.
+
+`date` takes a Go time, or text like `2026-12-23` or `2026-12-23T15:04:05Z`. The
+format has the same codes as Python's strftime: `{{ post.created | date("%-d %B %Y") }}`
+gives `5 March 2026`. Without a format it gives `2026-03-05`. The codes are
+`%Y %y %m %B %b %d %e %j %A %a %H %I %p %M %S %Z %z %F %T %%`, and a `-` as in
+`%-d` leaves out the leading zero of a day, month, hour, minute or second.
 
 **Tests:** `boolean`, `defined`, `divisibleby`, `even`, `false`, `float`,
 `integer`, `iterable`, `lower`, `mapping`, `none`, `number`, `odd`,
@@ -283,10 +288,13 @@ A render that is stopped may already have written a part of the page.
 
 - **Structs:** for `user.name`, Joseki looks for a field tagged
   `joseki:"name"`, then a field or method named `name`, then one named `Name`.
+  Only the first letter changes, so a field `URL` is `link.URL`, not `link.url`,
+  unless it has the tag `joseki:"url"`.
   Methods with no arguments are called. Methods with arguments can be called
   from the template: `{{ user.greet("hi") }}`. The sandbox turns methods off.
 - **Maps:** `m.key` and `m["key"]`. Other key types work with `m[1]`.
 - **Lists and strings:** `items[0]`, `items[-1]`, slices, loops, `length`.
+- **Times:** `time.Time` values can be compared and sorted.
 - **True or false:** `nil`, missing values, `false`, zero numbers, and empty
   strings, lists and maps are false. Everything else is true.
 - **Missing values** print as empty text, or are errors in strict mode.
@@ -330,3 +338,7 @@ Most behavior is covered by data-driven cases in `testdata/spec/*.json`.
 Each case has a template, optional data, and the expected output or error.
 The full text of errors is in `testdata/errors/*.golden`. To write those files
 again after a change, run `go test -run TestErrorText -update .`
+
+## License
+
+MIT, see [LICENSE](LICENSE).

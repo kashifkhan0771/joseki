@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kashifkhan0771/joseki/escape"
 )
@@ -173,6 +174,19 @@ func String(v any) (string, bool) {
 	return "", false
 }
 
+// Time returns v as a time if it is a Go time or a pointer to one.
+func Time(v any) (time.Time, bool) {
+	switch v := v.(type) {
+	case time.Time:
+		return v, true
+	case *time.Time:
+		if v != nil {
+			return *v, true
+		}
+	}
+	return time.Time{}, false
+}
+
 // TypeName gives a short, friendly name for the kind of value, for error messages.
 func TypeName(v any) string {
 	if v == nil {
@@ -228,6 +242,12 @@ func Equal(a, b any) bool {
 			return aText == bText
 		}
 	}
+	// the same moment can be written in two time zones
+	if aTime, ok := Time(a); ok {
+		if bTime, ok := Time(b); ok {
+			return aTime.Equal(bTime)
+		}
+	}
 
 	// lists are equal when all their items are, even if their Go types
 	// differ, so the template list [1, 2] equals a Go []int{1, 2}
@@ -249,7 +269,7 @@ func Equal(a, b any) bool {
 
 // Compare orders two values, for <, >, <= and >= and for sorting.
 // It returns -1 when a comes first, 1 when b comes first, and 0 when they are equal.
-// Only two numbers or two strings can be compared.
+// Only two numbers, two strings or two times can be compared.
 func Compare(a, b any) (int, error) {
 	if aInteger, ok := Integer(a); ok {
 		if bInteger, ok := Integer(b); ok {
@@ -264,6 +284,11 @@ func Compare(a, b any) (int, error) {
 	if aText, ok := String(a); ok {
 		if bText, ok := String(b); ok {
 			return strings.Compare(aText, bText), nil
+		}
+	}
+	if aTime, ok := Time(a); ok {
+		if bTime, ok := Time(b); ok {
+			return aTime.Compare(bTime), nil
 		}
 	}
 	return 0, fmt.Errorf("can't compare %s and %s", TypeName(a), TypeName(b))
