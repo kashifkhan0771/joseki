@@ -7,8 +7,8 @@ user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
 > **Status:** early work. Phase 1 (core rendering) and phase 2 (loaders,
-> includes, inheritance and macros) are done. HTML escaping and sandboxing
-> are still to come.
+> includes, inheritance and macros) and phase 3 (HTML escaping) are done.
+> Sandboxing is still to come.
 > The API may change.
 
 ## Example
@@ -85,6 +85,8 @@ Hi Ann Lee!
 {% include "ad.html" ignore missing %}        {# nothing if not found #}
 {% include "footer.html" without context %}   {# sees only globals #}
 
+{% autoescape false %}...{% endautoescape %}  {# see "HTML escaping" #}
+
 {% raw %}{{ not parsed }}{% endraw %}
 {%- trims whitespace -%}
 ```
@@ -131,13 +133,51 @@ and its text is not shown. Pass what a macro needs as arguments.
 **Loop variables:** `loop.index`, `index0`, `revindex`, `revindex0`,
 `first`, `last`, `length`, `previtem`, `nextitem`, `cycle(...)`.
 
-**Filters:** `default` (`d`), `first`, `float`, `int`, `join`, `last`,
-`length`, `list`, `lower`, `replace`, `reverse`, `round`, `sort`, `string`,
+**Filters:** `default` (`d`), `escape` (`e`), `first`, `float`, `int`, `join`, `last`,
+`length`, `list`, `lower`, `replace`, `reverse`, `round`, `safe`, `sort`, `string`,
 `title`, `trim`, `truncate`, `upper`, `urlencode`.
 
 **Tests:** `boolean`, `defined`, `divisibleby`, `even`, `false`, `float`,
 `integer`, `iterable`, `lower`, `mapping`, `none`, `number`, `odd`,
 `sequence`, `string`, `true`, `undefined`, `upper`.
+
+## HTML escaping
+
+Values printed with `{{ }}` are escaped, so text from a user can't add HTML to
+the page. `<` becomes `&lt;`, and the same for `>`, `&`, `'` and `"`. Text
+written in the template itself is never changed.
+
+This is on for templates named `.html`, `.htm` or `.xml`, and for templates
+made with `FromString`, which have no name to go by. Change it with:
+
+```go
+env.SetAutoescape(joseki.EscapeNever) // output is not HTML
+env.SetAutoescape(func(name string) bool { return strings.HasSuffix(name, ".tmpl") })
+```
+
+To print HTML you trust, mark it as safe:
+
+```jinja
+{{ article.body | safe }}
+{% autoescape false %}{{ article.body }}{% endautoescape %}
+```
+
+Go code can return or pass a `joseki.SafeString` instead. Never mark text a
+user typed as safe.
+
+- Macros and `super()` give safe text when they escaped their values, so
+  nothing is escaped twice.
+- Joining safe and plain text with `~`, `+` or `join` escapes the plain part.
+- Filters that change text, like `upper` or `replace`, give plain text back.
+  Put them before `safe`.
+- An include, block or macro is escaped when its own file asks for it, or when
+  the place using it does. A `.txt` template included in an HTML page is
+  escaped too. For the same reason, put `{% autoescape false %}` inside a block
+  or macro, not around it.
+
+> **Escaping covers HTML text and attributes in quotes only.** It does not make
+> a value safe inside `<script>` or `<style>`, in an attribute without quotes,
+> or as a link that could start with `javascript:`.
 
 ## Go API
 
@@ -199,6 +239,10 @@ page, err := env.Get("pages/home.html")
 - Very large whole numbers wrap around instead of growing without limit.
 - Go functions take plain arguments only. Named arguments
   (`truncate(length=5)`) work with macros, built-in filters and tests.
+- Escaping is on by default. In an include, block or macro it also depends on
+  the place using it, not only on the file name.
+- `{% autoescape %}` takes only `true` or `false`, and a `{% set %}` inside it
+  is still there after it.
 - `{% extends %}` must come first in the template. Its name is one string, not a list.
 - Blocks see the loop variables around them, without `scoped`.
 - In a page that extends another, and in an imported file, only `set`, `macro`,

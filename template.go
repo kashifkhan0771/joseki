@@ -24,6 +24,7 @@ func (t *Template) Render(ctx context.Context, out io.Writer, data any) error {
 		Filters: t.env.filters,
 		Tests:   t.env.tests,
 		Globals: t.env.globals,
+		Escapes: t.env.escapes,
 		File:    t.name,
 		Load:    t.env.loadParsed,
 	}

@@ -1,7 +1,8 @@
 // Package render walks the template tree and writes the output,
 // using the Go data passed in.
 //
-// This file renders the template body: text, {{ }}, if, for, set and include.
+// This file renders the template body: text, {{ }}, if, for, set, include
+// and autoescape.
 // inherit.go handles extends, block and super().
 // macro.go handles macro, import and from.
 // expression.go works out values, and operators.go does the math.
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/filters"
 	"github.com/kashifkhan0771/joseki/tree"
 	"github.com/kashifkhan0771/joseki/value"
@@ -26,6 +28,9 @@ type Settings struct {
 	Filters map[string]filters.Filter
 	Tests   map[string]filters.Test
 	Globals map[string]any
+
+	// Escapes says if the template with this name escapes what it prints.
+	Escapes func(name string) bool
 
 	// File is the name of the template being rendered, empty if it has none.
 	// Load gets another template by name, for tags like {% include %} and {% extends %}.
@@ -67,6 +72,9 @@ type renderer struct {
 	// that is being rendered, because the block may come from a child.
 	file string
 
+	// escaping is true while printed values are escaped.
+	escaping bool
+
 	// blocks are the versions of each block, by block name.
 	// The first version is from the template furthest down the extends chain,
 	// and that is the one to show. super() shows the next one.
@@ -103,7 +111,11 @@ func (r *renderer) renderNode(node tree.Node) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.WriteString(r.out, value.ToString(result))
+		text := value.ToString(result)
+		if r.escaping {
+			text = string(value.Escape(result))
+		}
+		_, err = io.WriteString(r.out, text)
 		return err
 
 	case *tree.If:
@@ -133,6 +145,13 @@ func (r *renderer) renderNode(node tree.Node) error {
 	case *tree.Include:
 		return r.renderInclude(node)
 
+	case *tree.Autoescape:
+		saved := r.escaping
+		r.escaping = node.On
+		err := r.renderNodes(node.Body)
+		r.escaping = saved
+		return err
+
 	case *tree.Block:
 		return r.renderBlock(node, r.blocks[node.Name])
 
@@ -147,6 +166,23 @@ func (r *renderer) renderNode(node tree.Node) error {
 		return r.renderFromImport(node)
 	}
 	return fmt.Errorf("unknown node type %T", node)
+}
+
+// escapesIn says if values are escaped in something written in this file and
+// used here, like a block or an included template. It is when the file asks
+// for it, and also when the place using it does: a .txt template included
+// in an HTML page must not let raw values into the page.
+func (r *renderer) escapesIn(file string) bool {
+	return r.escaping || r.settings.Escapes(file)
+}
+
+// capturedText is the value for text rendered by a macro or super().
+// Text that was escaped is marked safe, so printing it does not escape it again.
+func capturedText(text string, escaped bool) any {
+	if escaped {
+		return escape.SafeString(text)
+	}
+	return text
 }
 
 // loopRound is one round of a for loop.
@@ -333,7 +369,7 @@ func (r *renderer) includeNames(node *tree.Include) ([]string, error) {
 
 	var names []string
 	for _, item := range items {
-		name, isString := item.(string)
+		name, isString := value.String(item)
 		if !isString {
 			return nil, r.errorAt(node.Name, fmt.Errorf("include needs a template name, got %s", value.TypeName(item)))
 		}

@@ -39,9 +39,18 @@ func applyOperator(operator string, left, right any) (any, error) {
 		return !found, err
 
 	case "~":
-		return value.ToString(left) + value.ToString(right), nil
+		return joinText(left, right), nil
 	}
 	return calculate(operator, left, right)
+}
+
+// joinText puts two values together as text. If one of them is safe HTML,
+// the other is escaped, so the result is safe HTML too.
+func joinText(left, right any) any {
+	if value.IsSafe(left) || value.IsSafe(right) {
+		return value.Escape(left) + value.Escape(right)
+	}
+	return value.ToString(left) + value.ToString(right)
 }
 
 // calculate does + - * / // % ** on two values.
@@ -77,7 +86,7 @@ func joinOrRepeat(operator string, left, right any) (result any, done bool, err 
 	switch operator {
 	case "+":
 		if leftIsText && rightIsText {
-			return leftText + rightText, true, nil
+			return joinText(left, right), true, nil
 		}
 		if value.IsList(left) && value.IsList(right) {
 			leftItems, _ := value.List(left)

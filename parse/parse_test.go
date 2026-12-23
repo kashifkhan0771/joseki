@@ -48,6 +48,8 @@ func showNode(node tree.Node) string {
 			names = append(names, imported.Name+" as "+imported.Alias)
 		}
 		return "(from " + show(node.Template) + " import " + strings.Join(names, ", ") + ")"
+	case *tree.Autoescape:
+		return fmt.Sprintf("(autoescape %t [%s])", node.On, showNodes(node.Body))
 	case *tree.Block:
 		return "(block " + node.Name + " [" + showNodes(node.Body) + "])"
 	case *tree.Text:
@@ -188,6 +190,7 @@ func TestTemplate(t *testing.T) {
 		{"nested", "{% for x in xs %}{% if x %}{{ x }}{% endif %}{% endfor %}", "(for x in xs [(if x [{{x}}])])"},
 		{"block", "{% block a %}x{% endblock %}", `(block a ["x"])`},
 		{"block with end name", "{% block a %}{% block b %}{% endblock b %}{% endblock a %}", "(block a [(block b [])])"},
+		{"autoescape", "{% autoescape true %}a{% autoescape False %}{% endautoescape %}{% endautoescape %}", `(autoescape true ["a" (autoescape false [])])`},
 		{"extends", `{% extends "a.html" %}{% set x = 1 %}`, `(extends "a.html") (set x = 1)`},
 		{"extends after blank text", "\n{# note #}\n{% extends page ~ '.html' %}", `(extends (page ~ ".html"))`},
 		{"macro", "{% macro f(a, b=1 + 2) %}{{ a }}{% endmacro %}", "(macro f(a, b=(1 + 2)) [{{a}}])"},
@@ -313,6 +316,9 @@ func TestTemplateErrors(t *testing.T) {
 		{"wrong endblock name", "{% block a %}{% endblock b %}", `line 1, column 26: expected "a" but found "b"`},
 		{"same block twice", "{% block a %}{% endblock %}\n{% if x %}{% block a %}{% endblock %}{% endif %}", `line 2, column 11: block "a" is already defined on line 1`},
 		{"block inside itself", "{% block a %}{% block a %}{% endblock %}{% endblock %}", `line 1, column 14: block "a" is already defined on line 1`},
+		{"autoescape without a value", "{% autoescape %}", `line 1, column 15: expected "true" or "false" but found "%}"`},
+		{"autoescape misspelled", "{% autoescape ture %}", `line 1, column 15: expected "true" or "false" but found "ture"`},
+		{"autoescape not closed", "{% autoescape true %}x", "line 1, column 1: {% autoescape %} is not closed, missing {% endautoescape %}"},
 		{"extends without name", "{% extends %}", `line 1, column 12: expected a value but found "%}"`},
 		{"extends after text", `hi {% extends "a" %}`, "line 1, column 4: {% extends %} must come first in the template, and only once"},
 		{"extends twice", `{% extends "a" %}{% extends "b" %}`, "line 1, column 18: {% extends %} must come first in the template, and only once"},
@@ -350,6 +356,7 @@ func FuzzTemplate(f *testing.F) {
 		"{{ a.b[0][1:2](c, d=e) | f(1) is not g }}", "{{ a if b else -c ** 2 ~ 'x' }}",
 		"{% extends 'a' %}{% block a %}{% block b %}{% endblock b %}{% endblock %}",
 		"{% macro f(a, b=1) %}{% endmacro f %}{% import 'a' as b %}{% from 'a' import b, c as d %}",
+		"{% autoescape false %}{% endautoescape %}",
 		"{{ not a in b < c }}", "{% if %}", "{{ ( }}", "{{ f(a=) }}",
 	}
 	for _, seed := range seeds {

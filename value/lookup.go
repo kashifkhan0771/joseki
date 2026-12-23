@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kashifkhan0771/joseki/escape"
 )
 
 // Attribute gets object.name.
@@ -351,6 +353,10 @@ func Contains(container, item any) (bool, error) {
 func convertKey(key any, keyType reflect.Type) (reflect.Value, bool) {
 	if key == nil || IsUndefined(key) {
 		return reflect.Value{}, false
+	}
+	// in a map[any]any, text from a macro should find the same key as plain text
+	if safe, ok := key.(escape.SafeString); ok && keyType != safeStringType {
+		key = string(safe)
 	}
 	// a key that can't be compared, like a list, can't be in a map,
 	// and Go panics if we try to look it up

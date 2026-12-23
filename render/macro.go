@@ -30,7 +30,7 @@ func (r *renderer) makeMacro(node *tree.Macro) macro {
 	}
 	// Clip makes a later append copy the list. Without it, a call could
 	// overwrite a scope that the caller is still using.
-	file, data, scopes := r.file, r.data, slices.Clip(r.scopes)
+	file, data, scopes, escaping := r.file, r.data, slices.Clip(r.scopes), r.escaping
 
 	return func(arguments value.Arguments) (any, error) {
 		given, err := arguments.Bind(names...)
@@ -45,10 +45,13 @@ func (r *renderer) makeMacro(node *tree.Macro) macro {
 			return nil, err
 		}
 
-		savedOut, savedFile, savedData, savedScopes := r.out, r.file, r.data, r.scopes
+		savedOut, savedFile, savedData, savedScopes, savedEscaping := r.out, r.file, r.data, r.scopes, r.escaping
 		var result strings.Builder
 		r.out, r.file, r.data = &result, file, data
 		r.scopes = append(scopes, map[string]any{})
+		// escape when the macro's own file asks for it, or the caller does
+		escaped := escaping || r.escaping
+		r.escaping = escaped
 		r.macroDepth++
 
 		err = r.setParameters(node.Parameters, given)
@@ -57,8 +60,8 @@ func (r *renderer) makeMacro(node *tree.Macro) macro {
 		}
 
 		r.macroDepth--
-		r.out, r.file, r.data, r.scopes = savedOut, savedFile, savedData, savedScopes
-		return result.String(), err
+		r.out, r.file, r.data, r.scopes, r.escaping = savedOut, savedFile, savedData, savedScopes, savedEscaping
+		return capturedText(result.String(), escaped), err
 	}
 }
 
@@ -117,11 +120,12 @@ func (r *renderer) importNames(tag string, at placed, name tree.Expression) (str
 		return "", nil, r.errorAt(at, fmt.Errorf("import loop: %s", chain))
 	}
 
-	savedFile, savedData, savedScopes, savedImporting := r.file, r.data, r.scopes, r.importing
+	savedFile, savedData, savedScopes, savedImporting, savedEscaping := r.file, r.data, r.scopes, r.importing, r.escaping
 	names := map[string]any{}
 	r.file, r.data, r.scopes = file, nil, []map[string]any{names}
 	r.importing = append(r.importing, file)
+	r.escaping = r.settings.Escapes(file)
 	err = r.runDefinitions(template.Body)
-	r.file, r.data, r.scopes, r.importing = savedFile, savedData, savedScopes, savedImporting
+	r.file, r.data, r.scopes, r.importing, r.escaping = savedFile, savedData, savedScopes, savedImporting, savedEscaping
 	return file, names, err
 }

@@ -126,6 +126,8 @@ func (p *parser) parseTag() (tree.Node, error) {
 		return p.parseSet(start)
 	case "include":
 		return p.parseInclude(start)
+	case "autoescape":
+		return p.parseAutoescape(start)
 	case "block":
 		return p.parseBlock(start)
 	case "macro":
@@ -403,6 +405,34 @@ func (p *parser) parseInclude(start token.Token) (tree.Node, error) {
 		node.WithoutContext = true
 	}
 
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// parseAutoescape reads {% autoescape true %} ... {% endautoescape %}.
+// Only true and false are allowed, not any value: a misspelled name would
+// count as false, and quietly turn escaping off.
+// The parser stands just after the "autoescape".
+func (p *parser) parseAutoescape(start token.Token) (tree.Node, error) {
+	node := &tree.Autoescape{Position: positionOf(start)}
+	switch {
+	case p.skipWord("true"), p.skipWord("True"):
+		node.On = true
+	case p.skipWord("false"), p.skipWord("False"):
+	default:
+		return nil, p.unexpected(`"true" or "false"`)
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+
+	var err error
+	node.Body, _, err = p.parseBody(start, "autoescape", "endautoescape")
+	if err != nil {
+		return nil, err
+	}
 	if err := p.expectTagEnd(); err != nil {
 		return nil, err
 	}

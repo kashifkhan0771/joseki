@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/value"
 )
 
@@ -44,6 +45,26 @@ func title(input any, arguments value.Arguments) (any, error) {
 	return result.String(), nil
 }
 
+// escapeFilter escapes text for HTML, and marks it safe so it is escaped only once.
+func escapeFilter(input any, arguments value.Arguments) (any, error) {
+	if _, err := arguments.Bind(); err != nil {
+		return nil, err
+	}
+	return value.Escape(input), nil
+}
+
+// safe marks text as HTML that needs no escaping.
+func safe(input any, arguments value.Arguments) (any, error) {
+	if _, err := arguments.Bind(); err != nil {
+		return nil, err
+	}
+	return escape.SafeString(value.ToString(input)), nil
+}
+
+// The filters below give back plain text, even when the input is safe HTML,
+// because cutting or changing HTML can break it. Only trim without arguments
+// keeps safe text safe: it can't cut into a tag.
+
 // trim removes spaces from both ends, or the given characters: trim("-").
 func trim(input any, arguments value.Arguments) (any, error) {
 	values, err := arguments.Bind("chars")
@@ -52,6 +73,9 @@ func trim(input any, arguments value.Arguments) (any, error) {
 	}
 	text := value.ToString(input)
 	if value.IsUndefined(values[0]) {
+		if value.IsSafe(input) {
+			return escape.SafeString(strings.TrimSpace(text)), nil
+		}
 		return strings.TrimSpace(text), nil
 	}
 	return strings.Trim(text, value.ToString(values[0])), nil

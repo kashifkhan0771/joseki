@@ -25,10 +25,10 @@ type blockVersion struct {
 // of the child put in. The parent can have its own parent, and so on, so
 // this first walks up to the top and collects the blocks on the way.
 func (r *renderer) renderTemplate(file string, template *tree.Template) error {
-	savedFile, savedBlocks := r.file, r.blocks
-	defer func() { r.file, r.blocks = savedFile, savedBlocks }()
+	savedFile, savedBlocks, savedEscaping := r.file, r.blocks, r.escaping
+	defer func() { r.file, r.blocks, r.escaping = savedFile, savedBlocks, savedEscaping }()
 
-	r.file = file
+	r.file, r.escaping = file, r.escapesIn(file)
 	r.blocks = map[string][]*blockVersion{}
 	var chain []string
 	if file != "" {
@@ -59,7 +59,7 @@ func (r *renderer) renderTemplate(file string, template *tree.Template) error {
 		if err := r.runDefinitions(template.Body); err != nil {
 			return err
 		}
-		r.file, template = parentFile, parent
+		r.file, r.escaping, template = parentFile, r.escapesIn(parentFile), parent
 	}
 }
 
@@ -84,7 +84,7 @@ func (r *renderer) loadNamed(tag string, at placed, name tree.Expression) (strin
 	if err != nil {
 		return "", nil, err
 	}
-	file, isString := result.(string)
+	file, isString := value.String(result)
 	if !isString {
 		return "", nil, r.errorAt(name, fmt.Errorf("%s needs a template name, got %s", tag, value.TypeName(result)))
 	}
@@ -102,8 +102,8 @@ func (r *renderer) renderBlock(at *tree.Block, versions []*blockVersion) error {
 		return r.errorAt(at, fmt.Errorf("block %q is inside itself", at.Name))
 	}
 
-	savedFile, savedScopes := r.file, r.scopes
-	r.file = version.file
+	savedFile, savedScopes, savedEscaping := r.file, r.scopes, r.escaping
+	r.file, r.escaping = version.file, r.escapesIn(version.file)
 	// the block gets its own scope, so its {% set %} values do not leak out
 	r.scopes = append(r.scopes, map[string]any{"super": r.superFunction(version.block, versions[1:])})
 	version.active = true
@@ -111,20 +111,20 @@ func (r *renderer) renderBlock(at *tree.Block, versions []*blockVersion) error {
 	err := r.renderNodes(version.block.Body)
 
 	version.active = false
-	r.file, r.scopes = savedFile, savedScopes
+	r.file, r.scopes, r.escaping = savedFile, savedScopes, savedEscaping
 	return err
 }
 
 // superFunction makes the super() function for a block.
 // It gives the parent's version of the block as text.
-func (r *renderer) superFunction(block *tree.Block, parents []*blockVersion) func() (string, error) {
+func (r *renderer) superFunction(block *tree.Block, parents []*blockVersion) func() (any, error) {
 	// an included template can call super() of the block around it,
 	// so remember which blocks belong to this one
 	blocks := r.blocks
 
-	return func() (string, error) {
+	return func() (any, error) {
 		if len(parents) == 0 {
-			return "", fmt.Errorf("super() has nothing to show, no parent template has a block %q", block.Name)
+			return nil, fmt.Errorf("super() has nothing to show, no parent template has a block %q", block.Name)
 		}
 
 		savedOut, savedBlocks := r.out, r.blocks
@@ -132,6 +132,6 @@ func (r *renderer) superFunction(block *tree.Block, parents []*blockVersion) fun
 		r.out, r.blocks = &result, blocks
 		err := r.renderBlock(block, parents)
 		r.out, r.blocks = savedOut, savedBlocks
-		return result.String(), err
+		return capturedText(result.String(), r.escapesIn(parents[0].file)), err
 	}
 }

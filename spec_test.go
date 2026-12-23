@@ -13,11 +13,14 @@ import (
 // specCase is one test case from a file in testdata/spec.
 // A case gives either the expected output or the expected error, not both.
 // Templates holds other templates by name, for tags like {% include %}.
+// Escape runs the case with the default escaping. Without it escaping is off,
+// so cases about other things can print any text.
 type specCase struct {
 	Name      string            `json:"name"`
 	Template  string            `json:"template"`
 	Templates map[string]string `json:"templates"`
 	Data      map[string]any    `json:"data"`
+	Escape    bool              `json:"escape"`
 	Output    *string           `json:"output"` // a pointer, so "" can be the expected output
 	Error     string            `json:"error"`
 }
@@ -33,22 +36,23 @@ func TestSpec(t *testing.T) {
 		t.Fatal("no spec files found in testdata/spec")
 	}
 
-	env := New()
 	for _, file := range files {
 		topic := strings.TrimSuffix(filepath.Base(file), ".json")
 		for _, test := range readSpecFile(t, file) {
 			t.Run(topic+"/"+test.Name, func(t *testing.T) {
-				runSpecCase(t, env, test)
+				runSpecCase(t, test)
 			})
 		}
 	}
 }
 
-func runSpecCase(t *testing.T, env *Env, test specCase) {
-	// a case with its own templates gets its own Env to load them from
+func runSpecCase(t *testing.T, test specCase) {
+	env := New()
 	if test.Templates != nil {
-		env = New()
 		env.SetLoader(MapLoader(test.Templates))
+	}
+	if !test.Escape {
+		env.SetAutoescape(EscapeNever)
 	}
 
 	page, err := env.FromString(test.Template)

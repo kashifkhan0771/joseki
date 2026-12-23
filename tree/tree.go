@@ -124,6 +124,14 @@ type Include struct {
 	WithoutContext bool
 }
 
+// Autoescape is {% autoescape true %} ... {% endautoescape %}.
+// On says if values printed in the body are escaped.
+type Autoescape struct {
+	Position
+	On   bool
+	Body []Node
+}
+
 // Block is {% block name %} ... {% endblock %}.
 // A child template can replace the body with a block of the same name.
 type Block struct {
@@ -293,6 +301,7 @@ func (*If) isNode()         {}
 func (*For) isNode()        {}
 func (*Set) isNode()        {}
 func (*Include) isNode()    {}
+func (*Autoescape) isNode() {}
 func (*Block) isNode()      {}
 func (*Macro) isNode()      {}
 func (*Import) isNode()     {}

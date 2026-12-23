@@ -121,9 +121,13 @@ func toFloat(input any, arguments value.Arguments) (any, error) {
 	return values[0], nil
 }
 
+// toString shows a value as text. Safe HTML is already text, and stays safe.
 func toString(input any, arguments value.Arguments) (any, error) {
 	if _, err := arguments.Bind(); err != nil {
 		return nil, err
+	}
+	if value.IsSafe(input) {
+		return input, nil
 	}
 	return value.ToString(input), nil
 }

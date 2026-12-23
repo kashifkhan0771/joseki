@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/value"
 )
 
@@ -53,6 +54,7 @@ func last(input any, arguments value.Arguments) (any, error) {
 
 // join puts the items together as text, with a separator between them.
 // With attribute, it joins that attribute of each item: join(", ", attribute="name").
+// If an item or the separator is safe HTML, the others are escaped and the result is safe.
 func join(input any, arguments value.Arguments) (any, error) {
 	values, err := arguments.Bind("separator", "attribute")
 	if err != nil {
@@ -63,17 +65,29 @@ func join(input any, arguments value.Arguments) (any, error) {
 		return nil, err
 	}
 
-	parts := make([]string, len(items))
+	anySafe := value.IsSafe(values[0])
 	for i, item := range items {
 		if !value.IsUndefined(values[1]) {
 			item, err = value.Attribute(item, value.ToString(values[1]))
 			if err != nil {
 				return nil, err
 			}
+			items[i] = item
 		}
-		parts[i] = value.ToString(item)
+		anySafe = anySafe || value.IsSafe(item)
 	}
-	return strings.Join(parts, stringArgument(values[0], "")), nil
+
+	parts := make([]string, len(items))
+	if !anySafe {
+		for i, item := range items {
+			parts[i] = value.ToString(item)
+		}
+		return strings.Join(parts, value.ToString(values[0])), nil
+	}
+	for i, item := range items {
+		parts[i] = string(value.Escape(item))
+	}
+	return escape.SafeString(strings.Join(parts, string(value.Escape(values[0])))), nil
 }
 
 // reverse turns a string or list around.

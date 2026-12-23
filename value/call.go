@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/kashifkhan0771/joseki/escape"
 )
 
 // Call calls a Go function with values from a template.
@@ -59,7 +61,10 @@ func Call(function reflect.Value, arguments []any) (result any, err error) {
 	return outputs[0].Interface(), nil
 }
 
-var errorType = reflect.TypeFor[error]()
+var (
+	errorType      = reflect.TypeFor[error]()
+	safeStringType = reflect.TypeFor[escape.SafeString]()
+)
 
 // CheckResults checks that a function returns one value, or a value and an error.
 func CheckResults(functionType reflect.Type) error {
@@ -84,6 +89,9 @@ func convertArgument(argument any, wantedType reflect.Type) (reflect.Value, erro
 		return given, nil
 	case isNumberKind(given.Kind()) && isNumberKind(wantedType.Kind()):
 		return given.Convert(wantedType), nil
+	case wantedType == safeStringType:
+		// a plain conversion would mark any text as safe HTML
+		return reflect.ValueOf(Escape(argument)), nil
 	case wantedType.Kind() == reflect.String:
 		return reflect.ValueOf(ToString(argument)).Convert(wantedType), nil
 	}

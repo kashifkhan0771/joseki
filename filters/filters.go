@@ -24,6 +24,8 @@ func Builtin() map[string]Filter {
 	return map[string]Filter{
 		"default":   defaultFilter,
 		"d":         defaultFilter,
+		"e":         escapeFilter,
+		"escape":    escapeFilter,
 		"first":     first,
 		"float":     toFloat,
 		"int":       toInteger,
@@ -35,6 +37,7 @@ func Builtin() map[string]Filter {
 		"replace":   replace,
 		"reverse":   reverse,
 		"round":     round,
+		"safe":      safe,
 		"sort":      sortFilter,
 		"string":    toString,
 		"title":     title,

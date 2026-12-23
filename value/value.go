@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/kashifkhan0771/joseki/escape"
 )
 
 // Undefined stands for a value that is missing, like a variable nobody set.
@@ -74,6 +76,20 @@ func ToString(v any) string {
 		return rv.String()
 	}
 	return fmt.Sprint(v)
+}
+
+// IsSafe says if v is text marked as HTML that is safe to print as it is.
+func IsSafe(v any) bool {
+	_, safe := v.(escape.SafeString)
+	return safe
+}
+
+// Escape shows a value as HTML text. Safe text is not escaped again.
+func Escape(v any) escape.SafeString {
+	if safe, ok := v.(escape.SafeString); ok {
+		return safe
+	}
+	return escape.HTML(ToString(v))
 }
 
 // formatFloat writes a float the way Jinja does:

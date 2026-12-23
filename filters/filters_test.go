@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/value"
 )
 
@@ -42,6 +43,17 @@ func TestFilters(t *testing.T) {
 		{"truncate named", "truncate", "hello big world", arguments(map[string]any{"length": 9, "leeway": 0}), "hello..."},
 		{"urlencode string", "urlencode", "a b/c&d", arguments(nil), "a%20b/c%26d"},
 		{"urlencode map", "urlencode", map[string]any{"q": "a b", "n": 1}, arguments(nil), "n=1&q=a+b"},
+
+		{"escape", "escape", `<a b="c">&'`, arguments(nil), escape.SafeString("&lt;a b=&#34;c&#34;&gt;&amp;&#39;")},
+		{"escape number", "e", 5, arguments(nil), escape.SafeString("5")},
+		{"escape safe text", "e", escape.SafeString("<b>"), arguments(nil), escape.SafeString("<b>")},
+		{"safe", "safe", "<b>", arguments(nil), escape.SafeString("<b>")},
+		{"trim keeps safe", "trim", escape.SafeString(" <b> "), arguments(nil), escape.SafeString("<b>")},
+		{"trim chars drops safe", "trim", escape.SafeString("<b>"), arguments(nil, "<"), "b>"},
+		{"string keeps safe", "string", escape.SafeString("<b>"), arguments(nil), escape.SafeString("<b>")},
+		{"upper drops safe", "upper", escape.SafeString("&lt;"), arguments(nil), "&LT;"},
+		{"join safe item", "join", []any{"<", escape.SafeString("<br>")}, arguments(nil, "&"), escape.SafeString("&lt;&amp;<br>")},
+		{"join safe separator", "join", []any{"<", ">"}, arguments(nil, escape.SafeString("<br>")), escape.SafeString("&lt;<br>&gt;")},
 
 		{"default missing", "default", value.Undefined{}, arguments(nil, "x"), "x"},
 		{"default keeps empty", "default", "", arguments(nil, "x"), ""},

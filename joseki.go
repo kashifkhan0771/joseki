@@ -12,10 +12,25 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/filters"
 	"github.com/kashifkhan0771/joseki/parse"
 	"github.com/kashifkhan0771/joseki/tree"
 )
+
+// SafeString is text that is already HTML, so it is printed without escaping.
+// Go functions and data can use it for HTML they trust.
+// Never make one from text a user typed.
+type SafeString = escape.SafeString
+
+// EscapeByExtension is a choice for SetAutoescape, and the default.
+// It escapes in templates named .html, .htm or .xml,
+// and in templates made with FromString.
+func EscapeByExtension(name string) bool { return escape.ByExtension(name) }
+
+// EscapeNever is a choice for SetAutoescape that turns escaping off,
+// for output that is not HTML.
+func EscapeNever(name string) bool { return escape.Never(name) }
 
 // Env holds what templates share: filters, tests and global values.
 //
@@ -27,6 +42,9 @@ type Env struct {
 	tests   map[string]filters.Test
 	globals map[string]any
 	loader  Loader
+
+	// escapes says if a template escapes what it prints, by its name
+	escapes func(name string) bool
 
 	// templates already loaded by Get, by name.
 	// The lock guards the map, because Get can run from many goroutines.
@@ -40,6 +58,7 @@ func New() *Env {
 		filters: filters.Builtin(),
 		tests:   filters.BuiltinTests(),
 		globals: map[string]any{},
+		escapes: escape.ByExtension,
 		cache:   map[string]*Template{},
 	}
 }
@@ -51,6 +70,16 @@ func (env *Env) SetLoader(loader Loader) {
 	defer env.cacheLock.Unlock()
 	env.loader = loader
 	clear(env.cache)
+}
+
+// SetAutoescape picks which templates escape the values they print, so that
+// text from a user can't add HTML to the page.
+//
+// escapes gets the name of a template, empty for one made with FromString,
+// and says if it should escape. Use EscapeByExtension, EscapeNever,
+// or your own function.
+func (env *Env) SetAutoescape(escapes func(name string) bool) {
+	env.escapes = escapes
 }
 
 // Get loads the template with this name, parses it and keeps it,
