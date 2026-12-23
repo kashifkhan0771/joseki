@@ -1,0 +1,127 @@
+package render
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/kashifkhan0771/joseki/tree"
+	"github.com/kashifkhan0771/joseki/value"
+)
+
+// blockVersion is one template's version of a block.
+type blockVersion struct {
+	file  string // the template it was written in
+	block *tree.Block
+
+	// active is true while this version is being rendered,
+	// to catch a block that ends up inside itself
+	active bool
+}
+
+// renderTemplate renders a whole template.
+//
+// If it extends a parent, the parent is what gets rendered, with the blocks
+// of the child put in. The parent can have its own parent, and so on, so
+// this first walks up to the top and collects the blocks on the way.
+func (r *renderer) renderTemplate(file string, template *tree.Template) error {
+	savedFile, savedBlocks := r.file, r.blocks
+	defer func() { r.file, r.blocks = savedFile, savedBlocks }()
+
+	r.file = file
+	r.blocks = map[string][]*blockVersion{}
+	var chain []string
+	if file != "" {
+		chain = []string{file}
+	}
+
+	for {
+		for _, block := range template.Blocks {
+			version := &blockVersion{file: r.file, block: block}
+			r.blocks[block.Name] = append(r.blocks[block.Name], version)
+		}
+		if template.Extends == nil {
+			return r.renderNodes(template.Body)
+		}
+
+		parentFile, parent, err := r.loadParent(template.Extends)
+		if err != nil {
+			return err
+		}
+		looped := slices.Contains(chain, parentFile)
+		chain = append(chain, parentFile)
+		if looped {
+			return r.errorAt(template.Extends, fmt.Errorf("extends loop: %s", strings.Join(chain, " extends ")))
+		}
+
+		// The body of a child is not shown. Only its {% set %} tags run,
+		// so its blocks and its parents can use the values.
+		for _, node := range template.Body {
+			if set, isSet := node.(*tree.Set); isSet {
+				if err := r.renderNode(set); err != nil {
+					return err
+				}
+			}
+		}
+		r.file, template = parentFile, parent
+	}
+}
+
+// loadParent loads the template an extends tag asks for.
+func (r *renderer) loadParent(extends *tree.Extends) (string, *tree.Template, error) {
+	result, err := r.evaluate(extends.Name)
+	if err != nil {
+		return "", nil, err
+	}
+	name, isString := result.(string)
+	if !isString {
+		return "", nil, r.errorAt(extends.Name, fmt.Errorf("extends needs a template name, got %s", value.TypeName(result)))
+	}
+	if name == "" {
+		return "", nil, r.errorAt(extends.Name, errors.New("extends needs a template name, got an empty string"))
+	}
+	return r.loadFirst(extends, []string{name}, false)
+}
+
+// renderBlock renders the first of versions. The rest are for super().
+// at is what asked for the block: the block tag itself.
+func (r *renderer) renderBlock(at *tree.Block, versions []*blockVersion) error {
+	version := versions[0]
+	if version.active {
+		return r.errorAt(at, fmt.Errorf("block %q is inside itself", at.Name))
+	}
+
+	savedFile, savedScopes := r.file, r.scopes
+	r.file = version.file
+	// the block gets its own scope, so its {% set %} values do not leak out
+	r.scopes = append(r.scopes, map[string]any{"super": r.superFunction(version.block, versions[1:])})
+	version.active = true
+
+	err := r.renderNodes(version.block.Body)
+
+	version.active = false
+	r.file, r.scopes = savedFile, savedScopes
+	return err
+}
+
+// superFunction makes the super() function for a block.
+// It gives the parent's version of the block as text.
+func (r *renderer) superFunction(block *tree.Block, parents []*blockVersion) func() (string, error) {
+	// an included template can call super() of the block around it,
+	// so remember which blocks belong to this one
+	blocks := r.blocks
+
+	return func() (string, error) {
+		if len(parents) == 0 {
+			return "", fmt.Errorf("super() has nothing to show, no parent template has a block %q", block.Name)
+		}
+
+		savedOut, savedBlocks := r.out, r.blocks
+		var result strings.Builder
+		r.out, r.blocks = &result, blocks
+		err := r.renderBlock(block, parents)
+		r.out, r.blocks = savedOut, savedBlocks
+		return result.String(), err
+	}
+}

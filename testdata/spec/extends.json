@@ -1,0 +1,214 @@
+[
+  {
+    "name": "block without a parent shows its body",
+    "template": "[{% block a %}x{% endblock %}]",
+    "templates": {},
+    "output": "[x]"
+  },
+  {
+    "name": "child replaces a block",
+    "template": "{% extends \"base.html\" %}{% block title %}Home{% endblock %}{% block body %}Hi {{ name }}{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "data": {"name": "Ann"},
+    "output": "<Home|Hi Ann>"
+  },
+  {
+    "name": "block not in child shows the default",
+    "template": "{% extends \"base.html\" %}{% block body %}Hi{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|Hi>"
+  },
+  {
+    "name": "child block not in parent is not shown",
+    "template": "{% extends \"base.html\" %}{% block other %}x{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|>"
+  },
+  {
+    "name": "text outside blocks in child is not shown",
+    "template": "{% extends \"base.html\" %}text {{ 1 / 0 }}{% block body %}Hi{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|Hi>"
+  },
+  {
+    "name": "set in child is seen by blocks and parent",
+    "template": "{% extends \"base.html\" %}{% set who = \"Ann\" %}{% block a %}{{ who }}{% endblock %}",
+    "templates": {"base.html": "{{ who }},{% block a %}{% endblock %}"},
+    "output": "Ann,Ann"
+  },
+  {
+    "name": "set inside a block does not leak out",
+    "template": "{% set x = 1 %}{% block a %}{% set x = 2 %}{{ x }}{% endblock %},{{ x }}",
+    "templates": {},
+    "output": "2,1"
+  },
+  {
+    "name": "block sees the loop around it",
+    "template": "{% extends \"base.html\" %}{% block item %}({{ loop.index }}{{ n }}){% endblock %}",
+    "templates": {"base.html": "{% for n in [\"a\", \"b\"] %}{% block item %}{% endblock %}{% endfor %}"},
+    "output": "(1a)(2b)"
+  },
+  {
+    "name": "block inside if in child still replaces",
+    "template": "{% extends \"base.html\" %}{% if false %}{% block body %}Hi{% endblock %}{% endif %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|Hi>"
+  },
+  {
+    "name": "name from a variable",
+    "template": "{% extends layout ~ \".html\" %}{% block a %}x{% endblock %}",
+    "templates": {"wide.html": "wide {% block a %}{% endblock %}"},
+    "data": {"layout": "wide"},
+    "output": "wide x"
+  },
+  {
+    "name": "three levels",
+    "template": "{% extends \"mid.html\" %}{% block title %}Top{% endblock %}{% block inner %}deep{% endblock %}",
+    "templates": {"mid.html": "{% extends \"base.html\" %}{% block body %}mid[{% block inner %}-{% endblock %}]{% endblock %}", "base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Top|mid[deep]>"
+  },
+  {
+    "name": "child replaces the block around another",
+    "template": "{% extends \"mid.html\" %}{% block body %}all{% endblock %}",
+    "templates": {"mid.html": "{% extends \"base.html\" %}{% block body %}mid[{% block inner %}-{% endblock %}]{% endblock %}", "base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|all>"
+  },
+  {
+    "name": "super shows the parent block",
+    "template": "{% extends \"base.html\" %}{% block title %}{{ super() }}!{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default!|>"
+  },
+  {
+    "name": "super through several levels",
+    "template": "{% extends \"mid.html\" %}{% block a %}3{{ super() }}{% endblock %}",
+    "templates": {"mid.html": "{% extends \"base.html\" %}{% block a %}2{{ super() }}{% endblock %}", "base.html": "{% block a %}1{% endblock %}"},
+    "output": "321"
+  },
+  {
+    "name": "super skips a level without the block",
+    "template": "{% extends \"mid.html\" %}{% block a %}3{{ super() }}{% endblock %}",
+    "templates": {"mid.html": "{% extends \"base.html\" %}", "base.html": "{% block a %}1{% endblock %}"},
+    "output": "31"
+  },
+  {
+    "name": "super twice and with a filter",
+    "template": "{% extends \"base.html\" %}{% block title %}{{ super() }}{{ super() | upper }}{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<DefaultDEFAULT|>"
+  },
+  {
+    "name": "super in a loop",
+    "template": "{% extends \"base.html\" %}{% block a %}{% for n in [1, 2] %}{{ super() }}{% endfor %}{% endblock %}",
+    "templates": {"base.html": "{% block a %}[{{ n }}]{% endblock %}"},
+    "output": "[1][2]"
+  },
+  {
+    "name": "super uses child version of a nested block",
+    "template": "{% extends \"base.html\" %}{% block a %}{{ super() }}!{% endblock %}{% block b %}new{% endblock %}",
+    "templates": {"base.html": "{% block a %}({% block b %}old{% endblock %}){% endblock %}"},
+    "output": "(new)!"
+  },
+  {
+    "name": "included page extends the same base",
+    "template": "{% extends \"base.html\" %}{% block body %}{% include \"card.html\" %}{% endblock %}",
+    "templates": {"card.html": "{% extends \"base.html\" %}{% block title %}Card{% endblock %}", "base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "output": "<Default|<Card|>>"
+  },
+  {
+    "name": "include does not share blocks",
+    "template": "{% block title %}Mine{% endblock %}{% include \"part.html\" %}",
+    "templates": {"part.html": "{% block title %}Part{% endblock %}"},
+    "output": "MinePart"
+  },
+  {
+    "name": "parent includes a template",
+    "template": "{% extends \"base.html\" %}{% block body %}x{% endblock %}",
+    "templates": {"base.html": "{% include \"nav.html\" %}{% block body %}{% endblock %}", "nav.html": "nav "},
+    "output": "nav x"
+  },
+  {
+    "name": "extends loop",
+    "template": "{% extends \"a.html\" %}",
+    "templates": {"a.html": "{% extends \"b.html\" %}", "b.html": "\n{% extends \"a.html\" %}"},
+    "error": "b.html, line 2, column 1: extends loop: a.html extends b.html extends a.html"
+  },
+  {
+    "name": "include loop through a parent",
+    "template": "{% include \"a.html\" %}",
+    "templates": {"a.html": "{% extends \"base.html\" %}", "base.html": "{% include \"a.html\" %}"},
+    "error": "base.html, line 1, column 1: include loop: a.html includes a.html"
+  },
+  {
+    "name": "block ends up inside itself",
+    "template": "{% extends \"base.html\" %}{% block a %}{% block b %}{{ super() }}{% endblock %}{% endblock %}",
+    "templates": {"base.html": "{% block b %}{% block a %}{% endblock %}{% endblock %}"},
+    "error": "line 1, column 39: block \"b\" is inside itself"
+  },
+  {
+    "name": "super without a parent block",
+    "template": "{% extends \"base.html\" %}{% block other %}{% endblock %}{% block title %}{{ super() }}{{ super() }}{% endblock %}",
+    "templates": {"base.html": "{% block title %}{{ super() }}{% endblock %}"},
+    "error": "base.html, line 1, column 26: super() has nothing to show, no parent template has a block \"title\""
+  },
+  {
+    "name": "missing parent",
+    "template": "\n{% extends \"no.html\" %}",
+    "templates": {},
+    "error": "line 2, column 1: template \"no.html\" not found"
+  },
+  {
+    "name": "missing parent of a parent",
+    "template": "{% extends \"mid.html\" %}",
+    "templates": {"mid.html": "{% extends \"no.html\" %}"},
+    "error": "mid.html, line 1, column 1: template \"no.html\" not found"
+  },
+  {
+    "name": "error in a child block",
+    "template": "{% extends \"base.html\" %}\n{% block body %}{{ 1 / 0 }}{% endblock %}",
+    "templates": {"base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "error": "line 2, column 22: can't divide by zero"
+  },
+  {
+    "name": "error in a middle block",
+    "template": "{% extends \"mid.html\" %}",
+    "templates": {"mid.html": "{% extends \"base.html\" %}\n{% block body %}{{ 1 / 0 }}{% endblock %}", "base.html": "<{% block title %}Default{% endblock %}|{% block body %}{% endblock %}>"},
+    "error": "mid.html, line 2, column 22: can't divide by zero"
+  },
+  {
+    "name": "error in the parent",
+    "template": "{% extends \"base.html\" %}",
+    "templates": {"base.html": "\n{{ 1 / 0 }}"},
+    "error": "base.html, line 2, column 6: can't divide by zero"
+  },
+  {
+    "name": "error in the parent after a child block",
+    "template": "{% extends \"base.html\" %}{% block a %}x{% endblock %}",
+    "templates": {"base.html": "{% block a %}{% endblock %}{{ 1 / 0 }}"},
+    "error": "base.html, line 1, column 33: can't divide by zero"
+  },
+  {
+    "name": "error reached through super",
+    "template": "{% extends \"base.html\" %}{% block a %}{{ super() }}{% endblock %}",
+    "templates": {"base.html": "{% block a %}{{ 1 / 0 }}{% endblock %}"},
+    "error": "base.html, line 1, column 19: can't divide by zero"
+  },
+  {
+    "name": "parse error in the parent",
+    "template": "{% extends \"base.html\" %}",
+    "templates": {"base.html": "{% block a %}"},
+    "error": "base.html, line 1, column 1: {% block %} is not closed, missing {% endblock %}"
+  },
+  {
+    "name": "name must be a string",
+    "template": "{% extends 5 %}",
+    "templates": {},
+    "error": "line 1, column 12: extends needs a template name, got integer"
+  },
+  {
+    "name": "name must not be empty",
+    "template": "{% extends \"\" %}",
+    "templates": {},
+    "error": "line 1, column 12: extends needs a template name, got an empty string"
+  }
+]

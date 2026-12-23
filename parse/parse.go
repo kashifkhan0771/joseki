@@ -14,14 +14,21 @@ import (
 )
 
 // Template reads the template source and returns its tree.
-func Template(source string) ([]tree.Node, error) {
+func Template(source string) (*tree.Template, error) {
 	tokens, err := token.Split(source)
 	if err != nil {
 		return nil, err
 	}
 	p := &parser{tokens: tokens}
-	nodes, _, err := p.parseBody(token.Token{}, "")
-	return nodes, err
+	extends, err := p.parseExtends()
+	if err != nil {
+		return nil, err
+	}
+	body, _, err := p.parseBody(token.Token{}, "")
+	if err != nil {
+		return nil, err
+	}
+	return &tree.Template{Extends: extends, Body: body, Blocks: p.blocks}, nil
 }
 
 // parser walks over the tokens one by one.
@@ -29,6 +36,9 @@ func Template(source string) ([]tree.Node, error) {
 type parser struct {
 	tokens   []token.Token
 	position int
+
+	// blocks are all the {% block %} tags read so far
+	blocks []*tree.Block
 }
 
 // parseBody reads nodes until it finds a {% tag %} whose word is in endWords,
@@ -113,6 +123,11 @@ func (p *parser) parseTag() (tree.Node, error) {
 		return p.parseSet(start)
 	case "include":
 		return p.parseInclude(start)
+	case "block":
+		return p.parseBlock(start)
+	case "extends":
+		// Template already read the one that is allowed
+		return nil, errorAt(start, "{% extends %} must come first in the template, and only once")
 	}
 
 	// an end word with no open tag, like a lonely {% endif %}
@@ -379,6 +394,69 @@ func (p *parser) parseInclude(start token.Token) (tree.Node, error) {
 		node.WithoutContext = true
 	}
 
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// parseExtends reads {% extends name %} at the start of the template.
+// Only blank text can come before it. It returns nil, and does not move,
+// when the template does not start with this tag.
+func (p *parser) parseExtends() (*tree.Extends, error) {
+	first := p.position
+	for p.current().Kind == token.Text && strings.TrimSpace(p.current().Value) == "" {
+		p.advance()
+	}
+	word := p.peek()
+	if p.current().Kind != token.TagStart || word.Kind != token.Name || word.Value != "extends" {
+		p.position = first
+		return nil, nil
+	}
+
+	start := p.advance() // the {%
+	p.advance()          // the "extends"
+	name, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return &tree.Extends{Position: positionOf(start), Name: name}, nil
+}
+
+// parseBlock reads {% block name %} ... {% endblock %}.
+// The name can be repeated at the end: {% endblock name %}.
+// The parser stands just after the "block".
+func (p *parser) parseBlock(start token.Token) (tree.Node, error) {
+	name, err := p.expectName()
+	if err != nil {
+		return nil, err
+	}
+	for _, other := range p.blocks {
+		if other.Name == name {
+			return nil, errorAt(start, fmt.Sprintf("block %q is already defined on line %d", name, other.Line))
+		}
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+
+	// add it before reading the body, so a block with the same name
+	// inside this one is caught too
+	node := &tree.Block{Position: positionOf(start), Name: name}
+	p.blocks = append(p.blocks, node)
+
+	node.Body, _, err = p.parseBody(start, "block", "endblock")
+	if err != nil {
+		return nil, err
+	}
+	if p.current().Kind == token.Name {
+		if err := p.expectWord(name); err != nil {
+			return nil, err
+		}
+	}
 	if err := p.expectTagEnd(); err != nil {
 		return nil, err
 	}

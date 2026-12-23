@@ -19,8 +19,19 @@ func showNodes(nodes []tree.Node) string {
 	return strings.Join(parts, " ")
 }
 
+// showTemplate writes a whole template: the extends tag if any, then the body.
+func showTemplate(template *tree.Template) string {
+	text := showNodes(template.Body)
+	if template.Extends != nil {
+		text = strings.TrimSpace("(extends " + show(template.Extends.Name) + ") " + text)
+	}
+	return text
+}
+
 func showNode(node tree.Node) string {
 	switch node := node.(type) {
+	case *tree.Block:
+		return "(block " + node.Name + " [" + showNodes(node.Body) + "])"
 	case *tree.Text:
 		return fmt.Sprintf("%q", node.Value)
 	case *tree.Print:
@@ -157,6 +168,10 @@ func TestTemplate(t *testing.T) {
 		{"for else", "{% for x in xs %}a{% else %}b{% endfor %}", `(for x in xs ["a"] else ["b"])`},
 		{"for filter", "{% for x in xs if x.ok %}{% endfor %}", "(for x in xs if x.ok [])"},
 		{"nested", "{% for x in xs %}{% if x %}{{ x }}{% endif %}{% endfor %}", "(for x in xs [(if x [{{x}}])])"},
+		{"block", "{% block a %}x{% endblock %}", `(block a ["x"])`},
+		{"block with end name", "{% block a %}{% block b %}{% endblock b %}{% endblock a %}", "(block a [(block b [])])"},
+		{"extends", `{% extends "a.html" %}{% set x = 1 %}`, `(extends "a.html") (set x = 1)`},
+		{"extends after blank text", "\n{# note #}\n{% extends page ~ '.html' %}", `(extends (page ~ ".html"))`},
 
 		// values
 		{"literals", "{{ [1, 2.5, 'a', true, False, none, None] }}", `{{[1, 2.5, "a", true, false, none, none]}}`},
@@ -200,11 +215,11 @@ func TestTemplate(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			nodes, err := Template(test.source)
+			template, err := Template(test.source)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got := showNodes(nodes); got != test.want {
+			if got := showTemplate(template); got != test.want {
 				t.Errorf("\n got: %s\nwant: %s", got, test.want)
 			}
 		})
@@ -212,11 +227,12 @@ func TestTemplate(t *testing.T) {
 }
 
 func TestTemplatePositions(t *testing.T) {
-	nodes, err := Template("ab\n{% if x %}{{ a + b }}{% endif %}")
+	template, err := Template("ab\n{% if x %}{{ a + b }}{% endif %}")
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	nodes := template.Body
 	ifNode := nodes[1].(*tree.If)
 	print := ifNode.Branches[0].Body[0].(*tree.Print)
 	plus := print.Value.(*tree.Binary)
@@ -269,6 +285,14 @@ func TestTemplateErrors(t *testing.T) {
 		{"ignore without missing", `{% include "a" ignore %}`, `line 1, column 23: expected "missing" but found "%}"`},
 		{"with without context", `{% include "a" with x %}`, `line 1, column 21: expected "context" but found "x"`},
 		{"include extra word", `{% include "a" blah %}`, `line 1, column 16: expected "%}" but found "blah"`},
+		{"block not closed", "{% block a %}x", "line 1, column 1: {% block %} is not closed, missing {% endblock %}"},
+		{"block without name", "{% block %}", `line 1, column 10: expected a name but found "%}"`},
+		{"wrong endblock name", "{% block a %}{% endblock b %}", `line 1, column 26: expected "a" but found "b"`},
+		{"same block twice", "{% block a %}{% endblock %}\n{% if x %}{% block a %}{% endblock %}{% endif %}", `line 2, column 11: block "a" is already defined on line 1`},
+		{"block inside itself", "{% block a %}{% block a %}{% endblock %}{% endblock %}", `line 1, column 14: block "a" is already defined on line 1`},
+		{"extends without name", "{% extends %}", `line 1, column 12: expected a value but found "%}"`},
+		{"extends after text", `hi {% extends "a" %}`, "line 1, column 4: {% extends %} must come first in the template, and only once"},
+		{"extends twice", `{% extends "a" %}{% extends "b" %}`, "line 1, column 18: {% extends %} must come first in the template, and only once"},
 		{"number too big", "{{ 99999999999999999999 }}", "line 1, column 4: number is too big"},
 	}
 
@@ -291,6 +315,7 @@ func FuzzTemplate(f *testing.F) {
 		"", "{{ a }}", "{% if a %}{% elif b %}{% else %}{% endif %}",
 		"{% for k, v in m if v %}{% else %}{% endfor %}", "{% set x = [1, {'a': 2}] %}",
 		"{{ a.b[0][1:2](c, d=e) | f(1) is not g }}", "{{ a if b else -c ** 2 ~ 'x' }}",
+		"{% extends 'a' %}{% block a %}{% block b %}{% endblock b %}{% endblock %}",
 		"{{ not a in b < c }}", "{% if %}", "{{ ( }}", "{{ f(a=) }}",
 	}
 	for _, seed := range seeds {

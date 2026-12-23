@@ -3,6 +3,7 @@ package joseki
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -227,6 +228,32 @@ func TestIncludeFromManyGoroutines(t *testing.T) {
 			text, err := page.RenderString(context.Background(), map[string]any{"numbers": []int{1, 2}})
 			if err != nil || text != "[1][2]" {
 				t.Errorf("got %q, %v, want %q", text, err, "[1][2]")
+			}
+		})
+	}
+	wait.Wait()
+}
+
+func TestExtendsFromManyGoroutines(t *testing.T) {
+	env := New()
+	env.SetLoader(MapLoader(map[string]string{
+		"base.html": "<{% block body %}base{% endblock %}>",
+		"page.html": "{% extends \"base.html\" %}{% block body %}{{ super() }} {{ n }}{% endblock %}",
+	}))
+
+	// many renders at once, sharing the same parsed page and base
+	var wait sync.WaitGroup
+	for n := range 20 {
+		wait.Go(func() {
+			page, err := env.Get("page.html")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			want := fmt.Sprintf("<base %d>", n)
+			text, err := page.RenderString(context.Background(), map[string]any{"n": n})
+			if err != nil || text != want {
+				t.Errorf("got %q, %v, want %q", text, err, want)
 			}
 		})
 	}

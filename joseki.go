@@ -69,7 +69,7 @@ func (env *Env) Get(name string) (*Template, error) {
 }
 
 // load does the work of Get. Its errors are not wrapped yet,
-// so {% include %} can use them inside another template's error.
+// so {% include %} and {% extends %} can use them inside another template's error.
 func (env *Env) load(name string) (*Template, error) {
 	env.cacheLock.Lock()
 	cached, found := env.cache[name]
@@ -87,7 +87,7 @@ func (env *Env) load(name string) (*Template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load %q: %w", name, err)
 	}
-	nodes, err := parse.Template(source)
+	parsed, err := parse.Template(source)
 	if err != nil {
 		var templateError *tree.Error
 		if errors.As(err, &templateError) {
@@ -95,7 +95,7 @@ func (env *Env) load(name string) (*Template, error) {
 		}
 		return nil, err
 	}
-	loaded := &Template{env: env, name: name, nodes: nodes}
+	loaded := &Template{env: env, name: name, parsed: parsed}
 
 	// two goroutines may load the same name at once;
 	// keep whichever finished first so every caller gets the same template
@@ -142,20 +142,20 @@ func (env *Env) AddGlobal(name string, value any) {
 	env.globals[name] = value
 }
 
-// loadNodes loads a template for {% include %} and gives its parsed body.
-func (env *Env) loadNodes(name string) ([]tree.Node, error) {
+// loadParsed loads a template for {% include %} and {% extends %}.
+func (env *Env) loadParsed(name string) (*tree.Template, error) {
 	loaded, err := env.load(name)
 	if err != nil {
 		return nil, err
 	}
-	return loaded.nodes, nil
+	return loaded.parsed, nil
 }
 
 // FromString reads a template from a string.
 func (env *Env) FromString(source string) (*Template, error) {
-	nodes, err := parse.Template(source)
+	parsed, err := parse.Template(source)
 	if err != nil {
 		return nil, toError("", err)
 	}
-	return &Template{env: env, nodes: nodes}, nil
+	return &Template{env: env, parsed: parsed}, nil
 }

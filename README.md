@@ -6,9 +6,9 @@ Templates are read at run time, so they can come from files, a database or
 user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
-> **Status:** early work. Phase 1 (core rendering) is done, and loaders and
-> `include` work. Template inheritance, macros, HTML escaping and sandboxing
-> are still to come.
+> **Status:** early work. Phase 1 (core rendering) is done, and loaders,
+> `include` and template inheritance work. Macros, HTML escaping and
+> sandboxing are still to come.
 > The API may change.
 
 ## Example
@@ -89,6 +89,24 @@ Hi Ann Lee!
 {%- trims whitespace -%}
 ```
 
+**Template inheritance** lets pages share a layout. The parent marks the parts
+a page can fill in, and `super()` gives the parent's version:
+
+```jinja
+{# base.html #}
+<title>{% block title %}My site{% endblock %}</title>
+{% block content %}{% endblock %}
+
+{# home.html #}
+{% extends "base.html" %}
+{% block title %}Home - {{ super() }}{% endblock %}
+{% block content %}Welcome!{% endblock content %}
+```
+
+A page that extends another shows only its blocks. Text outside them is
+ignored, but `{% set %}` outside them still runs, and the blocks and the
+parent can use the value.
+
 **Expressions:** strings, numbers, `true`/`false`/`none`, lists, maps,
 `. [] ()` access and calls, `+ - * / // % **`, `~` (join as text),
 `== != < > <= >=`, `in`, `not in`, `and`, `or`, `not`, `a if b else c`.
@@ -164,6 +182,10 @@ page, err := env.Get("pages/home.html")
 - Very large whole numbers wrap around instead of growing without limit.
 - Go functions take plain arguments only. Named arguments
   (`truncate(length=5)`) work with built-in filters and tests.
+- `{% extends %}` must come first in the template. Its name is one string, not a list.
+- Blocks see the loop variables around them, without `scoped`.
+- In a page that extends another, only `{% set %}` tags outside blocks run.
+  A `{% set %}` inside an `{% if %}` there does not.
 - Not supported yet: tuples, `{% set %}...{% endset %}`, `recursive` loops,
   and test arguments without parentheses (`is divisibleby 3`).
 

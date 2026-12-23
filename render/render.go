@@ -2,6 +2,7 @@
 // using the Go data passed in.
 //
 // This file renders the template body: text, {{ }}, if, for, set and include.
+// inherit.go handles extends, block and super().
 // expression.go works out values, and operators.go does the math.
 package render
 
@@ -26,16 +27,16 @@ type Settings struct {
 	Globals map[string]any
 
 	// File is the name of the template being rendered, empty if it has none.
-	// Load gets another template by name, for {% include %}.
+	// Load gets another template by name, for {% include %} and {% extends %}.
 	// It returns an error matching fs.ErrNotExist when there is no such template.
 	File string
-	Load func(name string) ([]tree.Node, error)
+	Load func(name string) (*tree.Template, error)
 }
 
-// Run renders the template tree to out.
+// Run renders the template to out.
 // Names are looked up in this order: values set inside the template,
 // then data, then globals. Missing names give an Undefined value.
-func Run(ctx context.Context, out io.Writer, nodes []tree.Node, data any, settings Settings) error {
+func Run(ctx context.Context, out io.Writer, template *tree.Template, data any, settings Settings) error {
 	r := &renderer{
 		ctx:      ctx,
 		out:      out,
@@ -46,7 +47,7 @@ func Run(ctx context.Context, out io.Writer, nodes []tree.Node, data any, settin
 	if settings.File != "" {
 		r.files = []string{settings.File}
 	}
-	return r.renderNodes(nodes)
+	return r.renderTemplate(settings.File, template)
 }
 
 type renderer struct {
@@ -59,6 +60,16 @@ type renderer struct {
 	// and loop variables. Each loop round adds a scope and removes it after,
 	// so a set inside a loop does not leak out. The last scope is the newest.
 	scopes []map[string]any
+
+	// file is the template the current node was written in, empty if it has
+	// no name. Errors use it. Inside a block it can differ from the template
+	// that is being rendered, because the block may come from a child.
+	file string
+
+	// blocks are the versions of each block, by block name.
+	// The first version is from the template furthest down the extends chain,
+	// and that is the one to show. super() shows the next one.
+	blocks map[string][]*blockVersion
 
 	// files are the templates being rendered right now, the outer one first.
 	// An include of a file already in here would never end, so it is an error.
@@ -114,6 +125,9 @@ func (r *renderer) renderNode(node tree.Node) error {
 
 	case *tree.Include:
 		return r.renderInclude(node)
+
+	case *tree.Block:
+		return r.renderBlock(node, r.blocks[node.Name])
 	}
 	return fmt.Errorf("unknown node type %T", node)
 }
@@ -263,7 +277,7 @@ func (r *renderer) renderInclude(node *tree.Include) error {
 	if err != nil {
 		return err
 	}
-	file, nodes, err := r.loadFirst(node, names)
+	file, template, err := r.loadFirst(node, names, node.IgnoreMissing)
 	if err != nil || file == "" {
 		return err
 	}
@@ -283,14 +297,8 @@ func (r *renderer) renderInclude(node *tree.Include) error {
 		r.scopes = append(r.scopes, map[string]any{})
 	}
 	r.files = append(r.files, file)
-	err = r.renderNodes(nodes)
+	err = r.renderTemplate(file, template)
 	r.scopes, r.data, r.files = savedScopes, savedData, savedFiles
-
-	// a problem inside the included template belongs to that file
-	var templateError *tree.Error
-	if errors.As(err, &templateError) && templateError.File == "" {
-		templateError.File = file
-	}
 	return err
 }
 
@@ -323,24 +331,25 @@ func (r *renderer) includeNames(node *tree.Include) ([]string, error) {
 	return names, nil
 }
 
-// loadFirst loads the first of names that exists, and returns its name and nodes.
-// If none exist, it returns an error, or an empty name with "ignore missing".
-func (r *renderer) loadFirst(node *tree.Include, names []string) (string, []tree.Node, error) {
+// loadFirst loads the first of names that exists, and returns its name and template.
+// If none exist, it returns an error, or an empty name with ignoreMissing.
+// at is the tag that asks for the template.
+func (r *renderer) loadFirst(at placed, names []string, ignoreMissing bool) (string, *tree.Template, error) {
 	if r.settings.Load == nil {
-		return "", nil, r.errorAt(node, errors.New("can't include, no way to load templates"))
+		return "", nil, r.errorAt(at, errors.New("no way to load templates"))
 	}
 	for _, name := range names {
-		nodes, err := r.settings.Load(name)
+		template, err := r.settings.Load(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", nil, r.errorAt(node, err)
+			return "", nil, r.errorAt(at, err)
 		}
-		return name, nodes, nil
+		return name, template, nil
 	}
 
-	if node.IgnoreMissing {
+	if ignoreMissing {
 		return "", nil, nil
 	}
 	quoted := make([]string, len(names))
@@ -352,16 +361,19 @@ func (r *renderer) loadFirst(node *tree.Include, names []string) (string, []tree
 		message = fmt.Sprintf("template %s not found", quoted[0])
 	}
 	// keep fs.ErrNotExist inside, so callers can check for it with errors.Is
-	return "", nil, &tree.Error{Position: node.Where(), Message: message, Err: fs.ErrNotExist}
+	return "", nil, &tree.Error{Position: at.Where(), File: r.file, Message: message, Err: fs.ErrNotExist}
 }
 
-// errorAt adds the template position to an error.
+// placed is anything with a position: a node, an expression or an extends tag.
+type placed interface{ Where() tree.Position }
+
+// errorAt adds the template file and position to an error.
 // If the error already has a position from deeper inside, that one is kept,
 // because it points closer to the real problem.
-func (r *renderer) errorAt(at interface{ Where() tree.Position }, err error) error {
+func (r *renderer) errorAt(at placed, err error) error {
 	var templateError *tree.Error
 	if errors.As(err, &templateError) {
 		return err
 	}
-	return &tree.Error{Position: at.Where(), Message: err.Error(), Err: err}
+	return &tree.Error{Position: at.Where(), File: r.file, Message: err.Error(), Err: err}
 }

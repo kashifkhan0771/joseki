@@ -19,7 +19,7 @@ func (p Position) Where() Position { return p }
 // Error is a problem at a place in the template.
 // Err holds the first error when there is one, like an error from a Go function.
 // File is the template the problem is in. It is set when the problem is in
-// a template loaded by name, like one pulled in by {% include %}.
+// a template loaded by name, like one used by {% include %} or {% extends %}.
 type Error struct {
 	Position
 	File    string
@@ -32,6 +32,23 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+// Template is a whole parsed template.
+//
+// Extends is nil when the template has no parent.
+// Blocks holds every {% block %} in the template, also the ones inside
+// other tags, so they can be found without walking the body.
+type Template struct {
+	Extends *Extends
+	Body    []Node
+	Blocks  []*Block
+}
+
+// Extends is {% extends name %}. Name gives the parent template's name.
+type Extends struct {
+	Position
+	Name Expression
+}
 
 // Node is one piece of the template body.
 type Node interface {
@@ -105,6 +122,14 @@ type Include struct {
 	Name           Expression
 	IgnoreMissing  bool
 	WithoutContext bool
+}
+
+// Block is {% block name %} ... {% endblock %}.
+// A child template can replace the body with a block of the same name.
+type Block struct {
+	Position
+	Name string
+	Body []Node
 }
 
 // ----- Expressions -----
@@ -231,6 +256,7 @@ func (*If) isNode()      {}
 func (*For) isNode()     {}
 func (*Set) isNode()     {}
 func (*Include) isNode() {}
+func (*Block) isNode()   {}
 
 func (*Literal) isExpression()   {}
 func (*Variable) isExpression()  {}
