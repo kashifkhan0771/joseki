@@ -3,6 +3,7 @@
 //
 // This file renders the template body: text, {{ }}, if, for, set and include.
 // inherit.go handles extends, block and super().
+// macro.go handles macro, import and from.
 // expression.go works out values, and operators.go does the math.
 package render
 
@@ -27,7 +28,7 @@ type Settings struct {
 	Globals map[string]any
 
 	// File is the name of the template being rendered, empty if it has none.
-	// Load gets another template by name, for {% include %} and {% extends %}.
+	// Load gets another template by name, for tags like {% include %} and {% extends %}.
 	// It returns an error matching fs.ErrNotExist when there is no such template.
 	File string
 	Load func(name string) (*tree.Template, error)
@@ -74,6 +75,12 @@ type renderer struct {
 	// files are the templates being rendered right now, the outer one first.
 	// An include of a file already in here would never end, so it is an error.
 	files []string
+
+	// importing are the templates being imported right now, to catch loops.
+	importing []string
+
+	// macroDepth is how many macro calls we are inside of.
+	macroDepth int
 }
 
 func (r *renderer) renderNodes(nodes []tree.Node) error {
@@ -128,6 +135,16 @@ func (r *renderer) renderNode(node tree.Node) error {
 
 	case *tree.Block:
 		return r.renderBlock(node, r.blocks[node.Name])
+
+	case *tree.Macro:
+		r.scopes[len(r.scopes)-1][node.Name] = r.makeMacro(node)
+		return nil
+
+	case *tree.Import:
+		return r.renderImport(node)
+
+	case *tree.FromImport:
+		return r.renderFromImport(node)
 	}
 	return fmt.Errorf("unknown node type %T", node)
 }

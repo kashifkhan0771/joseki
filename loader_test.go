@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // getAndRender loads a template by name from env and renders it with data.
@@ -258,4 +259,43 @@ func TestExtendsFromManyGoroutines(t *testing.T) {
 		})
 	}
 	wait.Wait()
+}
+
+func TestMacrosFromManyGoroutines(t *testing.T) {
+	env := New()
+	env.SetLoader(MapLoader(map[string]string{
+		"kit.html":  "{% macro tag(x) %}<{{ x }}>{% endmacro %}",
+		"page.html": "{% from \"kit.html\" import tag %}{% macro two(x) %}{{ tag(x) }}{{ tag(x) }}{% endmacro %}{{ two(n) }}",
+	}))
+
+	// many renders at once, sharing the same parsed macros
+	var wait sync.WaitGroup
+	for n := range 20 {
+		wait.Go(func() {
+			page, err := env.Get("page.html")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			want := fmt.Sprintf("<%d><%d>", n, n)
+			text, err := page.RenderString(context.Background(), map[string]any{"n": n})
+			if err != nil || text != want {
+				t.Errorf("got %q, %v, want %q", text, err, want)
+			}
+		})
+	}
+	wait.Wait()
+}
+
+func TestContextStopsMacros(t *testing.T) {
+	// each call makes two more, so this would run for years without the check
+	page, err := New().FromString("{% macro f(n) %}{% if n %}{{ f(n - 1) }}{{ f(n - 1) }}{% endif %}{% endmacro %}{{ f(100) }}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := page.RenderString(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want context.DeadlineExceeded", err)
+	}
 }

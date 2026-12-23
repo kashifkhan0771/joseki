@@ -39,6 +39,9 @@ type parser struct {
 
 	// blocks are all the {% block %} tags read so far
 	blocks []*tree.Block
+
+	// inMacro is true while reading a macro body, where blocks are not allowed
+	inMacro bool
 }
 
 // parseBody reads nodes until it finds a {% tag %} whose word is in endWords,
@@ -125,6 +128,12 @@ func (p *parser) parseTag() (tree.Node, error) {
 		return p.parseInclude(start)
 	case "block":
 		return p.parseBlock(start)
+	case "macro":
+		return p.parseMacro(start)
+	case "import":
+		return p.parseImport(start)
+	case "from":
+		return p.parseFromImport(start)
 	case "extends":
 		// Template already read the one that is allowed
 		return nil, errorAt(start, "{% extends %} must come first in the template, and only once")
@@ -430,6 +439,9 @@ func (p *parser) parseExtends() (*tree.Extends, error) {
 // The name can be repeated at the end: {% endblock name %}.
 // The parser stands just after the "block".
 func (p *parser) parseBlock(start token.Token) (tree.Node, error) {
+	if p.inMacro {
+		return nil, errorAt(start, "{% block %} can't be inside a {% macro %}")
+	}
 	name, err := p.expectName()
 	if err != nil {
 		return nil, err
@@ -452,9 +464,134 @@ func (p *parser) parseBlock(start token.Token) (tree.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := p.expectNamedTagEnd(name); err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// expectNamedTagEnd reads the end of a closing tag that may repeat the name
+// of what it closes, like {% endblock name %}.
+func (p *parser) expectNamedTagEnd(name string) error {
 	if p.current().Kind == token.Name {
 		if err := p.expectWord(name); err != nil {
+			return err
+		}
+	}
+	return p.expectTagEnd()
+}
+
+// parseMacro reads {% macro name(a, b=1) %} ... {% endmacro %}.
+// The name can be repeated at the end: {% endmacro name %}.
+// The parser stands just after the "macro".
+func (p *parser) parseMacro(start token.Token) (tree.Node, error) {
+	name, err := p.expectName()
+	if err != nil {
+		return nil, err
+	}
+	node := &tree.Macro{Position: positionOf(start), Name: name}
+
+	if err := p.expectOperator("("); err != nil {
+		return nil, err
+	}
+	err = p.parseCommaList(")", func() error {
+		parameter, err := p.parseParameter(node.Parameters)
+		node.Parameters = append(node.Parameters, parameter)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+
+	// a macro can be inside another macro, so put the old value back after
+	wasInMacro := p.inMacro
+	p.inMacro = true
+	node.Body, _, err = p.parseBody(start, "macro", "endmacro")
+	p.inMacro = wasInMacro
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectNamedTagEnd(name); err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// parseParameter reads one macro parameter: a name, or name=default.
+// earlier are the parameters before it.
+func (p *parser) parseParameter(earlier []tree.Parameter) (tree.Parameter, error) {
+	start := p.current()
+	name, err := p.expectName()
+	if err != nil {
+		return tree.Parameter{}, err
+	}
+	for _, other := range earlier {
+		if other.Name == name {
+			return tree.Parameter{}, errorAt(start, fmt.Sprintf("parameter %q is given twice", name))
+		}
+	}
+
+	if p.skipOperator("=") {
+		value, err := p.parseExpression()
+		return tree.Parameter{Name: name, Default: value}, err
+	}
+	if len(earlier) > 0 && earlier[len(earlier)-1].Default != nil {
+		return tree.Parameter{}, errorAt(start, "a parameter without a default can't come after one with a default")
+	}
+	return tree.Parameter{Name: name}, nil
+}
+
+// parseImport reads {% import template as name %}.
+// The parser stands just after the "import".
+func (p *parser) parseImport(start token.Token) (tree.Node, error) {
+	template, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectWord("as"); err != nil {
+		return nil, err
+	}
+	name, err := p.expectName()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectTagEnd(); err != nil {
+		return nil, err
+	}
+	return &tree.Import{Position: positionOf(start), Template: template, Name: name}, nil
+}
+
+// parseFromImport reads {% from template import name, other as alias %}.
+// The parser stands just after the "from".
+func (p *parser) parseFromImport(start token.Token) (tree.Node, error) {
+	template, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.expectWord("import"); err != nil {
+		return nil, err
+	}
+
+	node := &tree.FromImport{Position: positionOf(start), Template: template}
+	for {
+		imported := tree.ImportedName{Position: positionOf(p.current())}
+		imported.Name, err = p.expectName()
+		if err != nil {
 			return nil, err
+		}
+		imported.Alias = imported.Name
+		if p.skipWord("as") {
+			imported.Alias, err = p.expectName()
+			if err != nil {
+				return nil, err
+			}
+		}
+		node.Names = append(node.Names, imported)
+		if !p.skipOperator(",") {
+			break
 		}
 	}
 	if err := p.expectTagEnd(); err != nil {

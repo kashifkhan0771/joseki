@@ -30,6 +30,24 @@ func showTemplate(template *tree.Template) string {
 
 func showNode(node tree.Node) string {
 	switch node := node.(type) {
+	case *tree.Macro:
+		var parameters []string
+		for _, parameter := range node.Parameters {
+			text := parameter.Name
+			if parameter.Default != nil {
+				text += "=" + show(parameter.Default)
+			}
+			parameters = append(parameters, text)
+		}
+		return "(macro " + node.Name + "(" + strings.Join(parameters, ", ") + ") [" + showNodes(node.Body) + "])"
+	case *tree.Import:
+		return "(import " + show(node.Template) + " as " + node.Name + ")"
+	case *tree.FromImport:
+		var names []string
+		for _, imported := range node.Names {
+			names = append(names, imported.Name+" as "+imported.Alias)
+		}
+		return "(from " + show(node.Template) + " import " + strings.Join(names, ", ") + ")"
 	case *tree.Block:
 		return "(block " + node.Name + " [" + showNodes(node.Body) + "])"
 	case *tree.Text:
@@ -172,6 +190,11 @@ func TestTemplate(t *testing.T) {
 		{"block with end name", "{% block a %}{% block b %}{% endblock b %}{% endblock a %}", "(block a [(block b [])])"},
 		{"extends", `{% extends "a.html" %}{% set x = 1 %}`, `(extends "a.html") (set x = 1)`},
 		{"extends after blank text", "\n{# note #}\n{% extends page ~ '.html' %}", `(extends (page ~ ".html"))`},
+		{"macro", "{% macro f(a, b=1 + 2) %}{{ a }}{% endmacro %}", "(macro f(a, b=(1 + 2)) [{{a}}])"},
+		{"macro with end name", "{% macro f() %}{% endmacro f %}", "(macro f() [])"},
+		{"block after a macro", "{% macro f() %}{% endmacro %}{% block a %}{% endblock %}", "(macro f() []) (block a [])"},
+		{"import", `{% import "a" ~ x as forms %}`, `(import ("a" ~ x) as forms)`},
+		{"from import", `{% from "a" import b, c as d %}`, `(from "a" import b as b, c as d)`},
 
 		// values
 		{"literals", "{{ [1, 2.5, 'a', true, False, none, None] }}", `{{[1, 2.5, "a", true, false, none, none]}}`},
@@ -293,6 +316,16 @@ func TestTemplateErrors(t *testing.T) {
 		{"extends without name", "{% extends %}", `line 1, column 12: expected a value but found "%}"`},
 		{"extends after text", `hi {% extends "a" %}`, "line 1, column 4: {% extends %} must come first in the template, and only once"},
 		{"extends twice", `{% extends "a" %}{% extends "b" %}`, "line 1, column 18: {% extends %} must come first in the template, and only once"},
+		{"macro not closed", "{% macro f() %}", "line 1, column 1: {% macro %} is not closed, missing {% endmacro %}"},
+		{"macro without brackets", "{% macro f %}", `line 1, column 12: expected "(" but found "%}"`},
+		{"wrong endmacro name", "{% macro f() %}{% endmacro g %}", `line 1, column 28: expected "f" but found "g"`},
+		{"parameter is not a name", "{% macro f(1) %}", `line 1, column 12: expected a name but found "1"`},
+		{"parameter given twice", "{% macro f(a, a) %}", `line 1, column 15: parameter "a" is given twice`},
+		{"parameter after a default", "{% macro f(a=1, b) %}", "line 1, column 17: a parameter without a default can't come after one with a default"},
+		{"block in a macro", "{% macro f() %}{% if x %}{% block a %}", "line 1, column 26: {% block %} can't be inside a {% macro %}"},
+		{"import without as", `{% import "a" %}`, `line 1, column 15: expected "as" but found "%}"`},
+		{"from without import", `{% from "a" b %}`, `line 1, column 13: expected "import" but found "b"`},
+		{"from without names", `{% from "a" import %}`, `line 1, column 20: expected a name but found "%}"`},
 		{"number too big", "{{ 99999999999999999999 }}", "line 1, column 4: number is too big"},
 	}
 
@@ -316,6 +349,7 @@ func FuzzTemplate(f *testing.F) {
 		"{% for k, v in m if v %}{% else %}{% endfor %}", "{% set x = [1, {'a': 2}] %}",
 		"{{ a.b[0][1:2](c, d=e) | f(1) is not g }}", "{{ a if b else -c ** 2 ~ 'x' }}",
 		"{% extends 'a' %}{% block a %}{% block b %}{% endblock b %}{% endblock %}",
+		"{% macro f(a, b=1) %}{% endmacro f %}{% import 'a' as b %}{% from 'a' import b, c as d %}",
 		"{{ not a in b < c }}", "{% if %}", "{{ ( }}", "{{ f(a=) }}",
 	}
 	for _, seed := range seeds {

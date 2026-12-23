@@ -230,6 +230,8 @@ func FuzzRender(f *testing.F) {
 		"{{ 1 // 0 }}", "{{ 'a' * 3 ~ [1] + [2] }}", "{{ m[l] }}{{ l in m }}", "{{ s[1:-1] }}",
 		"{{ f(1, 2) }}{{ s.nope() }}", "{{ 2 ** -2 }}{{ -(1 % -3) }}", "{{ l | sort | join | truncate(3) }}",
 		"{{ x is divisibleby(0) }}", "{% set q = {'a': l} %}{{ q.a[0] }}",
+		"{% macro g(a, b=a) %}{{ g(b) }}{% endmacro %}{{ g(1, b=2) }}",
+		"{% import 'kit' as k %}{{ k.w('x') }}{% from 'kit' import w as v %}{{ v() }}",
 		"{% extends 'base' %}{% block a %}{{ super() }}{% block b %}{% endblock %}{% endblock %}",
 	}
 	for _, seed := range seeds {
@@ -238,6 +240,7 @@ func FuzzRender(f *testing.F) {
 	env := New()
 	env.SetLoader(MapLoader(map[string]string{
 		"base": "{% block a %}{% endblock %}{% block b %}{% block c %}{% endblock %}{% endblock %}",
+		"kit":  "{% macro w(x) %}<{{ x }}>{% endmacro %}",
 	}))
 	data := map[string]any{
 		"a": map[string]any{"b": []string{"x"}},

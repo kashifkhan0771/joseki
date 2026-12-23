@@ -1,0 +1,157 @@
+[
+  {
+    "name": "no parameters",
+    "template": "{% macro hi() %}Hi!{% endmacro %}{{ hi() }}{{ hi() }}",
+    "output": "Hi!Hi!"
+  },
+  {
+    "name": "default value",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button(\"Save\") }}",
+    "output": "[primary:Save]"
+  },
+  {
+    "name": "plain argument over default",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button(\"Save\", \"big\") }}",
+    "output": "[big:Save]"
+  },
+  {
+    "name": "named arguments in any order",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button(kind=\"big\", label=\"Save\") }}",
+    "output": "[big:Save]"
+  },
+  {
+    "name": "missing argument is undefined",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button() }}",
+    "output": "[primary:]"
+  },
+  {
+    "name": "missing value uses the default",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button(\"Save\", nothing) }}",
+    "output": "[primary:Save]"
+  },
+  {
+    "name": "none does not use the default",
+    "template": "{% macro button(label, kind=\"primary\") %}[{{ kind }}:{{ label }}]{% endmacro %}{{ button(\"Save\", none) }}",
+    "output": "[:Save]"
+  },
+  {
+    "name": "default uses an earlier parameter",
+    "template": "{% macro f(a, b=a ~ 1) %}{{ b }}{% endmacro %}{{ f(\"x\") }}",
+    "output": "x1"
+  },
+  {
+    "name": "default is worked out on each call",
+    "template": "{% set n = 1 %}{% macro f(a=n) %}{{ a }}{% endmacro %}{{ f() }}{% set n = 2 %}{{ f() }}",
+    "output": "12"
+  },
+  {
+    "name": "result is a value",
+    "template": "{% macro f() %}abc{% endmacro %}{{ f() | upper }}{% set x = f() %}{{ x ~ 1 }}",
+    "output": "ABCabc1"
+  },
+  {
+    "name": "sees data and set values",
+    "template": "{% set x = 1 %}{% macro f() %}{{ x }}{{ name }}{% endmacro %}{{ f() }}",
+    "data": {"name": "Ann"},
+    "output": "1Ann"
+  },
+  {
+    "name": "set inside does not leak out",
+    "template": "{% set x = 1 %}{% macro f() %}{% set x = 2 %}{{ x }}{% endmacro %}{{ f() }}{{ x }}",
+    "output": "21"
+  },
+  {
+    "name": "does not see values where it is called",
+    "template": "{% macro f() %}[{{ n }}]{% endmacro %}{% for n in [1] %}{{ f() }}{{ n }}{% endfor %}",
+    "output": "[]1"
+  },
+  {
+    "name": "called in a loop",
+    "template": "{% macro f(x) %}<{{ x }}>{% endmacro %}{% for n in [1, 2] %}{{ f(n) }}{{ loop.index }}{% endfor %}",
+    "output": "<1>1<2>2"
+  },
+  {
+    "name": "defined in a loop",
+    "template": "{% for n in [1, 2] %}{% macro f() %}{{ n }}{% endmacro %}{% if true %}{{ f() }}{% endif %}{% endfor %}{{ f is defined }}",
+    "output": "12false"
+  },
+  {
+    "name": "calls a macro defined later",
+    "template": "{% macro a() %}a{{ b() }}{% endmacro %}{% macro b() %}b{% endmacro %}{{ a() }}",
+    "output": "ab"
+  },
+  {
+    "name": "macro as an argument",
+    "template": "{% macro twice(f) %}{{ f(1) }}{{ f(2) }}{% endmacro %}{% macro g(x) %}<{{ x }}>{% endmacro %}{{ twice(g) }}",
+    "output": "<1><2>"
+  },
+  {
+    "name": "macro inside a macro",
+    "template": "{% macro a(x) %}{% macro b(y) %}{{ x }}{{ y }}{% endmacro %}{{ b(2) }}{% endmacro %}{{ a(1) }}",
+    "output": "12"
+  },
+  {
+    "name": "recursion that ends",
+    "template": "{% macro count(n) %}{{ n }}{% if n > 0 %}{{ count(n - 1) }}{% endif %}{% endmacro %}{{ count(3) }}",
+    "output": "3210"
+  },
+  {
+    "name": "endless recursion",
+    "template": "{% macro f() %}{{ f() }}{% endmacro %}{{ f() }}",
+    "error": "line 1, column 20: macro f: more than 1000 macro calls inside each other"
+  },
+  {
+    "name": "endless recursion through two macros",
+    "template": "{% macro a() %}{% for x in [1] %}{% if x %}{{ b() }}{% endif %}{% endfor %}{% endmacro %}{% macro b() %}{{ a() }}{% endmacro %}{{ a() }}",
+    "error": "line 1, column 109: macro a: more than 1000 macro calls inside each other"
+  },
+  {
+    "name": "too many arguments",
+    "template": "{% macro f(a) %}{% endmacro %}{{ f(1, 2) }}",
+    "error": "line 1, column 35: macro f: takes at most 1 arguments, got 2"
+  },
+  {
+    "name": "unknown named argument",
+    "template": "{% macro f(a) %}{% endmacro %}{{ f(b=1) }}",
+    "error": "line 1, column 35: macro f: unknown argument \"b\""
+  },
+  {
+    "name": "argument given twice",
+    "template": "{% macro f(a) %}{% endmacro %}{{ f(1, a=2) }}",
+    "error": "line 1, column 35: macro f: argument \"a\" is given twice"
+  },
+  {
+    "name": "error in the body",
+    "template": "{% macro f() %}\n{{ 1 / 0 }}{% endmacro %}{{ f() }}",
+    "error": "line 2, column 6: can't divide by zero"
+  },
+  {
+    "name": "included template sees macros",
+    "template": "{% macro f() %}x{% endmacro %}{% include \"a.html\" %}",
+    "templates": {"a.html": "{{ f() }}"},
+    "output": "x"
+  },
+  {
+    "name": "macro includes a template",
+    "template": "{% macro f(n) %}{% include \"a.html\" %}{% endmacro %}{{ f(1) }}{{ f(2) }}",
+    "templates": {"a.html": "<{{ n }}>"},
+    "output": "<1><2>"
+  },
+  {
+    "name": "macro in a child page is seen by blocks",
+    "template": "{% extends \"base.html\" %}{% macro f() %}x{% endmacro %}{% block a %}{{ f() }}{% endblock %}",
+    "templates": {"base.html": "[{% block a %}{% endblock %}]"},
+    "output": "[x]"
+  },
+  {
+    "name": "macro in a block",
+    "template": "{% block a %}{% macro f() %}x{% endmacro %}{{ f() }}{% endblock %}{{ f is defined }}",
+    "output": "xfalse"
+  },
+  {
+    "name": "macro in the parent is seen by child blocks",
+    "template": "{% extends \"base.html\" %}{% block a %}{{ f() }}{% endblock %}",
+    "templates": {"base.html": "{% macro f() %}x{% endmacro %}[{% block a %}{% endblock %}]"},
+    "output": "[x]"
+  }
+]

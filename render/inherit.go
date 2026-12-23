@@ -1,7 +1,6 @@
 package render
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,7 +44,7 @@ func (r *renderer) renderTemplate(file string, template *tree.Template) error {
 			return r.renderNodes(template.Body)
 		}
 
-		parentFile, parent, err := r.loadParent(template.Extends)
+		parentFile, parent, err := r.loadNamed("extends", template.Extends, template.Extends.Name)
 		if err != nil {
 			return err
 		}
@@ -55,33 +54,44 @@ func (r *renderer) renderTemplate(file string, template *tree.Template) error {
 			return r.errorAt(template.Extends, fmt.Errorf("extends loop: %s", strings.Join(chain, " extends ")))
 		}
 
-		// The body of a child is not shown. Only its {% set %} tags run,
-		// so its blocks and its parents can use the values.
-		for _, node := range template.Body {
-			if set, isSet := node.(*tree.Set); isSet {
-				if err := r.renderNode(set); err != nil {
-					return err
-				}
-			}
+		// The body of a child is not shown. Only the tags that define names
+		// run, so its blocks and its parents can use them.
+		if err := r.runDefinitions(template.Body); err != nil {
+			return err
 		}
 		r.file, template = parentFile, parent
 	}
 }
 
-// loadParent loads the template an extends tag asks for.
-func (r *renderer) loadParent(extends *tree.Extends) (string, *tree.Template, error) {
-	result, err := r.evaluate(extends.Name)
+// runDefinitions runs only the tags that define names: set, macro, import
+// and from. It is used where the rest of a template's body is not shown.
+func (r *renderer) runDefinitions(nodes []tree.Node) error {
+	for _, node := range nodes {
+		switch node.(type) {
+		case *tree.Set, *tree.Macro, *tree.Import, *tree.FromImport:
+			if err := r.renderNode(node); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// loadNamed loads the one template a tag asks for.
+// tag is the tag's word, like "extends", used in errors.
+func (r *renderer) loadNamed(tag string, at placed, name tree.Expression) (string, *tree.Template, error) {
+	result, err := r.evaluate(name)
 	if err != nil {
 		return "", nil, err
 	}
-	name, isString := result.(string)
+	file, isString := result.(string)
 	if !isString {
-		return "", nil, r.errorAt(extends.Name, fmt.Errorf("extends needs a template name, got %s", value.TypeName(result)))
+		return "", nil, r.errorAt(name, fmt.Errorf("%s needs a template name, got %s", tag, value.TypeName(result)))
 	}
-	if name == "" {
-		return "", nil, r.errorAt(extends.Name, errors.New("extends needs a template name, got an empty string"))
+	if file == "" {
+		return "", nil, r.errorAt(name, fmt.Errorf("%s needs a template name, got an empty string", tag))
 	}
-	return r.loadFirst(extends, []string{name}, false)
+	return r.loadFirst(at, []string{file}, false)
 }
 
 // renderBlock renders the first of versions. The rest are for super().

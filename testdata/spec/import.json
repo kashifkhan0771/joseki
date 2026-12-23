@@ -1,0 +1,136 @@
+[
+  {
+    "name": "import as",
+    "template": "{% import \"forms.html\" as forms %}{{ forms.field(\"a\") }}{{ forms.size }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(a:5)5"
+  },
+  {
+    "name": "import with named arguments",
+    "template": "{% import \"forms.html\" as forms %}{{ forms.field(name=\"a\") }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(a:5)"
+  },
+  {
+    "name": "from import",
+    "template": "{% from \"forms.html\" import field %}{{ field(\"a\") }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(a:5)"
+  },
+  {
+    "name": "from import several with alias",
+    "template": "{% from \"forms.html\" import field as f, size, pair %}{{ f(\"a\") }}{{ size }}{{ pair(1, 2) }}{{ field is defined }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(a:5)5(1:5)(2:5)false"
+  },
+  {
+    "name": "name from a variable",
+    "template": "{% import kit ~ \".html\" as k %}{{ k.size }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "data": {"kit": "forms"},
+    "output": "5"
+  },
+  {
+    "name": "imported macro does not see data or set values",
+    "template": "{% set x = 1 %}{% from \"a.html\" import f %}{{ f() }}",
+    "templates": {"a.html": "{% macro f() %}[{{ x }}{{ name }}]{% endmacro %}"},
+    "data": {"name": "Ann"},
+    "output": "[]"
+  },
+  {
+    "name": "set after import does not change the import",
+    "template": "{% from \"forms.html\" import field %}{% set size = 9 %}{{ field(\"a\") }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(a:5)"
+  },
+  {
+    "name": "import of an import",
+    "template": "{% import \"a.html\" as a %}{{ a.show() }}",
+    "templates": {"a.html": "{% from \"forms.html\" import field %}{% macro show() %}{{ field(\"x\") }}{% endmacro %}", "forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "(x:5)"
+  },
+  {
+    "name": "same template imported twice",
+    "template": "{% import \"forms.html\" as a %}{% import \"forms.html\" as b %}{{ a.size + b.size }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "10"
+  },
+  {
+    "name": "import in a child page",
+    "template": "{% extends \"base.html\" %}{% import \"forms.html\" as forms %}{% block a %}{{ forms.field(\"a\") }}{% endblock %}",
+    "templates": {"base.html": "[{% block a %}{% endblock %}]", "forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "[(a:5)]"
+  },
+  {
+    "name": "import inside a loop stays there",
+    "template": "{% for n in [1] %}{% from \"forms.html\" import size %}{{ size }}{% endfor %}{{ size is defined }}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "output": "5false"
+  },
+  {
+    "name": "imported macro includes a template",
+    "template": "{% from \"a.html\" import f %}{{ f(1) }}",
+    "templates": {"a.html": "{% macro f(n) %}{% include \"b.html\" %}{% endmacro %}", "b.html": "<{{ n }}>"},
+    "output": "<1>"
+  },
+  {
+    "name": "import loop",
+    "template": "{% import \"a.html\" as a %}",
+    "templates": {"a.html": "{% import \"b.html\" as b %}", "b.html": "\n{% from \"a.html\" import x %}"},
+    "error": "b.html, line 2, column 1: import loop: a.html imports b.html imports a.html"
+  },
+  {
+    "name": "name not in the template",
+    "template": "{% from \"forms.html\" import field, nope %}",
+    "templates": {"forms.html": "text {{ 1 / 0 }}{% set size = 5 %}{% macro field(name) %}({{ name }}:{{ size }}){% endmacro %}{% macro pair(a, b) %}{{ field(a) }}{{ field(b) }}{% endmacro %}"},
+    "error": "line 1, column 36: template \"forms.html\" has no \"nope\" to import"
+  },
+  {
+    "name": "missing template",
+    "template": "{% import \"no.html\" as no %}",
+    "templates": {},
+    "error": "line 1, column 1: template \"no.html\" not found"
+  },
+  {
+    "name": "missing template in from",
+    "template": "{% from \"no.html\" import x %}",
+    "templates": {},
+    "error": "line 1, column 1: template \"no.html\" not found"
+  },
+  {
+    "name": "name must be a string",
+    "template": "{% import 5 as x %}",
+    "templates": {},
+    "error": "line 1, column 11: import needs a template name, got integer"
+  },
+  {
+    "name": "name must not be empty",
+    "template": "{% from \"\" import x %}",
+    "templates": {},
+    "error": "line 1, column 9: from needs a template name, got an empty string"
+  },
+  {
+    "name": "error in an imported macro names its file",
+    "template": "{% from \"a.html\" import f %}{{ f() }}",
+    "templates": {"a.html": "\n{% macro f() %}{{ 1 / 0 }}{% endmacro %}"},
+    "error": "a.html, line 2, column 21: can't divide by zero"
+  },
+  {
+    "name": "error after calling an imported macro",
+    "template": "{% from \"a.html\" import f %}{{ f() }}{{ 1 / 0 }}",
+    "templates": {"a.html": "{% macro f() %}x{% endmacro %}"},
+    "error": "line 1, column 43: can't divide by zero"
+  },
+  {
+    "name": "wrong arguments name the calling file",
+    "template": "{% from \"a.html\" import f %}{{ f(1) }}",
+    "templates": {"a.html": "{% macro f() %}x{% endmacro %}"},
+    "error": "line 1, column 33: macro f: takes at most 0 arguments, got 1"
+  },
+  {
+    "name": "parse error in the imported template",
+    "template": "{% import \"a.html\" as a %}",
+    "templates": {"a.html": "{% macro f() %}"},
+    "error": "a.html, line 1, column 1: {% macro %} is not closed, missing {% endmacro %}"
+  }
+]

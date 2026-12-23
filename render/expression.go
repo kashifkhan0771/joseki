@@ -164,15 +164,12 @@ func (r *renderer) evaluateSlice(e *tree.Slice) (any, error) {
 	return result, nil
 }
 
-// evaluateCall calls a Go function: function(arguments).
+// evaluateCall calls a Go function or a macro: function(arguments).
 // For object.method(arguments) it calls the method on the object.
 func (r *renderer) evaluateCall(e *tree.Call) (any, error) {
 	arguments, err := r.evaluateArguments(e.Arguments)
 	if err != nil {
 		return nil, err
-	}
-	if len(arguments.Named) > 0 {
-		return nil, r.errorAt(e, fmt.Errorf("named arguments only work with filters and tests"))
 	}
 
 	// a method call, like user.greet("hi")
@@ -182,15 +179,11 @@ func (r *renderer) evaluateCall(e *tree.Call) (any, error) {
 			return nil, err
 		}
 		if method, found := value.Method(object, attribute.Name); found {
-			result, err := value.Call(method, arguments.Positional)
-			if err != nil {
-				return nil, r.errorAt(e, err)
-			}
-			return result, nil
+			return r.callGo(e, method, arguments)
 		}
 	}
 
-	// a plain function, like a global or a value from the data
+	// a macro, or a plain function, like a global or a value from the data
 	function, err := r.evaluate(e.Function)
 	if err != nil {
 		return nil, err
@@ -198,11 +191,27 @@ func (r *renderer) evaluateCall(e *tree.Call) (any, error) {
 	if missing, isMissing := function.(value.Undefined); isMissing {
 		return nil, r.errorAt(e, fmt.Errorf("%q is undefined, can't call it", missing.Name))
 	}
+	if macro, isMacro := function.(macro); isMacro {
+		result, err := macro(arguments)
+		if err != nil {
+			return nil, r.errorAt(e, err)
+		}
+		return result, nil
+	}
 	goFunction := reflect.ValueOf(function)
 	if goFunction.Kind() != reflect.Func || goFunction.IsNil() {
 		return nil, r.errorAt(e, fmt.Errorf("can't call %s, it is not a function", value.TypeName(function)))
 	}
-	result, err := value.Call(goFunction, arguments.Positional)
+	return r.callGo(e, goFunction, arguments)
+}
+
+// callGo calls a Go function or method. Go does not keep the names of
+// parameters, so named arguments can't work here.
+func (r *renderer) callGo(e *tree.Call, function reflect.Value, arguments value.Arguments) (any, error) {
+	if len(arguments.Named) > 0 {
+		return nil, r.errorAt(e, fmt.Errorf("named arguments only work with macros, filters and tests"))
+	}
+	result, err := value.Call(function, arguments.Positional)
 	if err != nil {
 		return nil, r.errorAt(e, err)
 	}

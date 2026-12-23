@@ -132,6 +132,43 @@ type Block struct {
 	Body []Node
 }
 
+// Macro is {% macro name(parameters) %} ... {% endmacro %}.
+// It is called like a function and gives its body as text.
+type Macro struct {
+	Position
+	Name       string
+	Parameters []Parameter
+	Body       []Node
+}
+
+// Parameter is one name a macro takes. Default is nil when it has none.
+type Parameter struct {
+	Name    string
+	Default Expression
+}
+
+// Import is {% import template as name %}.
+type Import struct {
+	Position
+	Template Expression
+	Name     string
+}
+
+// FromImport is {% from template import name, other as alias %}.
+type FromImport struct {
+	Position
+	Template Expression
+	Names    []ImportedName
+}
+
+// ImportedName is one name in a FromImport.
+// Alias is what it is called here, the same as Name when there is no "as".
+type ImportedName struct {
+	Position
+	Name  string
+	Alias string
+}
+
 // ----- Expressions -----
 
 // Literal is a fixed value written in the template:
@@ -250,13 +287,16 @@ type InlineIf struct {
 
 // These empty methods mark which types are nodes and which are expressions,
 // so Go stops us from putting an expression where a node should go.
-func (*Text) isNode()    {}
-func (*Print) isNode()   {}
-func (*If) isNode()      {}
-func (*For) isNode()     {}
-func (*Set) isNode()     {}
-func (*Include) isNode() {}
-func (*Block) isNode()   {}
+func (*Text) isNode()       {}
+func (*Print) isNode()      {}
+func (*If) isNode()         {}
+func (*For) isNode()        {}
+func (*Set) isNode()        {}
+func (*Include) isNode()    {}
+func (*Block) isNode()      {}
+func (*Macro) isNode()      {}
+func (*Import) isNode()     {}
+func (*FromImport) isNode() {}
 
 func (*Literal) isExpression()   {}
 func (*Variable) isExpression()  {}

@@ -6,9 +6,9 @@ Templates are read at run time, so they can come from files, a database or
 user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
-> **Status:** early work. Phase 1 (core rendering) is done, and loaders,
-> `include` and template inheritance work. Macros, HTML escaping and
-> sandboxing are still to come.
+> **Status:** early work. Phase 1 (core rendering) and phase 2 (loaders,
+> includes, inheritance and macros) are done. HTML escaping and sandboxing
+> are still to come.
 > The API may change.
 
 ## Example
@@ -104,8 +104,25 @@ a page can fill in, and `super()` gives the parent's version:
 ```
 
 A page that extends another shows only its blocks. Text outside them is
-ignored, but `{% set %}` outside them still runs, and the blocks and the
-parent can use the value.
+ignored, but `set`, `macro`, `import` and `from` tags outside them still run,
+and the blocks and the parent can use what they define.
+
+**Macros** are reusable pieces with arguments. They can live in their own file:
+
+```jinja
+{# forms.html #}
+{% macro button(label, kind="primary") %}<button class="{{ kind }}">{{ label }}</button>{% endmacro %}
+
+{# page.html #}
+{% import "forms.html" as forms %}
+{{ forms.button("Save") }}
+
+{% from "forms.html" import button as b %}
+{{ b("Delete", kind="danger") }}
+```
+
+An imported file sees only globals and its own values, not the page's data,
+and its text is not shown. Pass what a macro needs as arguments.
 
 **Expressions:** strings, numbers, `true`/`false`/`none`, lists, maps,
 `. [] ()` access and calls, `+ - * / // % **`, `~` (join as text),
@@ -181,12 +198,18 @@ page, err := env.Get("pages/home.html")
   Map keys are always looped in sorted order.
 - Very large whole numbers wrap around instead of growing without limit.
 - Go functions take plain arguments only. Named arguments
-  (`truncate(length=5)`) work with built-in filters and tests.
+  (`truncate(length=5)`) work with macros, built-in filters and tests.
 - `{% extends %}` must come first in the template. Its name is one string, not a list.
 - Blocks see the loop variables around them, without `scoped`.
-- In a page that extends another, only `{% set %}` tags outside blocks run.
-  A `{% set %}` inside an `{% if %}` there does not.
-- Not supported yet: tuples, `{% set %}...{% endset %}`, `recursive` loops,
+- In a page that extends another, and in an imported file, only `set`, `macro`,
+  `import` and `from` tags outside blocks run. Inside an `{% if %}` there,
+  they do not.
+- A macro argument with a missing value uses its default, the same as one that
+  is not given.
+- Importing a name that does not exist is an error.
+- Macro calls can be at most 1000 deep.
+- A `{% block %}` can't be inside a `{% macro %}`.
+- Not supported yet: `{% call %}`, `import ... with context`, tuples, `{% set %}...{% endset %}`, `recursive` loops,
   and test arguments without parentheses (`is divisibleby 3`).
 
 ## Testing
