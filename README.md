@@ -7,7 +7,7 @@ user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
 > **Status:** early work. Everything below works and is tested, but few
-> programs have used it yet. Lua extensions are still to come. The API may change.
+> programs have used it yet. The API may change.
 
 ## Example
 
@@ -318,6 +318,50 @@ finds everything `Check` does except wrong names. Tell it about filters and
 tests your program adds with `-filters` and `-tests`. The exit code is 1 when
 there is a problem.
 
+## Lua extensions
+
+Filters, tests and globals can also be written in Lua, and changed while the
+program runs. This is a module of its own, so you get its dependency only when
+you use it:
+
+```lua
+-- extensions.lua
+function filters.slugify(text)
+  return (text:lower():gsub("[^a-z0-9]+", "-"))
+end
+function filters.bold(text) return safe("<b>" .. text .. "</b>") end
+function tests.short(text) return #text < 4 end
+function globals.add(a, b) return a + b end
+```
+
+```go
+import "github.com/kashifkhan0771/joseki/lua"
+
+source, err := os.ReadFile("extensions.lua")
+script, err := lua.New("extensions.lua", string(source), lua.Options{})
+script.AddTo(env)
+
+err = script.Reload(newSource) // later, also while templates are rendering
+```
+
+- **Values:** lists and maps become tables, as copies. Other Go values stay as
+  they are, and a script can read their fields: `user.name`. A table with the
+  keys 1, 2, 3 and so on comes back as a list, and any other as a map.
+- **Numbers:** Lua has one kind, so `2.0` comes back as `2`, and whole numbers over
+  2^53 are not exact.
+- **HTML:** text from Lua is escaped like any other. `safe(text)` marks HTML you
+  trust, so escape what a user typed before you put it in there.
+- **Limits:** each call can take 1,000,000 steps, ask for 64 MiB of memory and
+  run for one second. Change these in `lua.Options`. The memory is an estimate.
+  An error from a limit matches `errors.Is(err, lua.ErrLimit)`.
+- **Sandbox:** scripts have the `string`, `table` and `math` functions, but
+  nothing that reaches files, the network or other code: no `os`, `io`, `debug`,
+  `require` or `load`. Methods of Go values are off, unless you set `AllowMethods`.
+- **Variables:** a call may run in another copy of the script, so don't keep
+  values from one call to the next.
+- **Reload:** new function names, and globals that are not functions, need
+  `AddTo` again, before rendering starts.
+
 ## Speed
 
 A page with 100 users, two loops and escaped values, on an Apple M3 Pro:
@@ -380,10 +424,11 @@ same page there, but one page says little about yours.
 
 ```
 go test ./...
+cd lua && go test ./...
 cd benchmarks && go test ./...
 ```
 
-`benchmarks` is a module of its own, so the first line does not run it.
+`lua` and `benchmarks` are modules of their own, so the first line does not run them.
 
 Most behavior is covered by data-driven cases in `testdata/spec/*.json`.
 Each case has a template, optional data, and the expected output or error.
