@@ -1,6 +1,9 @@
 # Local planning notes
 plan.md
 
+# Claude Code notes and settings
+.claude/
+
 # Build output
 /joseki
 *.exe
