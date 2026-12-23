@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/kashifkhan0771/joseki/escape"
+	"github.com/kashifkhan0771/joseki/limits"
 )
 
 // Call calls a Go function with values from a template.
@@ -103,6 +104,9 @@ func convertArgument(argument any, wantedType reflect.Type) (reflect.Value, erro
 type Arguments struct {
 	Positional []any
 	Named      map[string]any
+
+	// Sandbox holds the limits the filter must keep to. It is nil when there are none.
+	Sandbox *limits.Sandbox
 }
 
 // Bind matches the arguments to parameter names, in order.

@@ -42,6 +42,24 @@ type parser struct {
 
 	// inMacro is true while reading a macro body, where blocks are not allowed
 	inMacro bool
+
+	// depth is how many tags, brackets and signs we are inside of
+	depth int
+}
+
+// maxDepth is how many tags, brackets and signs can be inside each other.
+// Each level uses some of the stack, and Go can't recover when that runs out:
+// without this, a template of many "(" would stop the whole program.
+const maxDepth = 1000
+
+// goDeeper is called when reading something that can hold more of itself.
+// The caller must lower depth again when it is done.
+func (p *parser) goDeeper() error {
+	p.depth++
+	if p.depth > maxDepth {
+		return errorAt(p.current(), fmt.Sprintf("more than %d levels inside each other", maxDepth))
+	}
+	return nil
 }
 
 // parseBody reads nodes until it finds a {% tag %} whose word is in endWords,
@@ -52,6 +70,11 @@ type parser struct {
 // used to say which tag is not closed. The last end word is the closing one.
 // With no endWords, it reads to the end of the template.
 func (p *parser) parseBody(start token.Token, tagName string, endWords ...string) ([]tree.Node, string, error) {
+	defer func() { p.depth-- }()
+	if err := p.goDeeper(); err != nil {
+		return nil, "", err
+	}
+
 	var nodes []tree.Node
 	for {
 		current := p.current()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/filters"
+	"github.com/kashifkhan0771/joseki/limits"
 	"github.com/kashifkhan0771/joseki/parse"
 	"github.com/kashifkhan0771/joseki/tree"
 )
@@ -32,6 +33,15 @@ func EscapeByExtension(name string) bool { return escape.ByExtension(name) }
 // for output that is not HTML.
 func EscapeNever(name string) bool { return escape.Never(name) }
 
+// Sandbox holds the limits for templates you don't trust, for SetSandbox.
+// A limit of 0 means the default, so Sandbox{} is a safe start.
+type Sandbox = limits.Sandbox
+
+// ErrSandbox matches the errors of templates stopped by the sandbox:
+//
+//	if errors.Is(err, joseki.ErrSandbox) { ... }
+var ErrSandbox = limits.ErrSandbox
+
 // Env holds what templates share: filters, tests and global values.
 //
 // Add filters, tests, globals and the loader before you start rendering.
@@ -48,6 +58,9 @@ type Env struct {
 
 	// strict makes using a missing value an error
 	strict bool
+
+	// sandbox holds the limits, nil when there are none
+	sandbox *limits.Sandbox
 
 	// templates already loaded by Get, by name.
 	// The lock guards the map, because Get can run from many goroutines.
@@ -90,6 +103,17 @@ func (env *Env) SetAutoescape(escapes func(name string) bool) {
 // may be missing, with "is defined", "is undefined" or the default filter.
 func (env *Env) SetStrict(strict bool) {
 	env.strict = strict
+}
+
+// SetSandbox puts limits on every template of this Env, for templates that
+// come from people you don't trust. Going over a limit is an error.
+//
+// It does not limit time. Pass Render a ctx with a timeout for that.
+// Functions, filters and data you add are yours: the sandbox does not limit
+// what they do. Any name the loader can load can be included.
+func (env *Env) SetSandbox(sandbox Sandbox) {
+	sandbox = sandbox.WithDefaults()
+	env.sandbox = &sandbox
 }
 
 // Get loads the template with this name, parses it and keeps it,

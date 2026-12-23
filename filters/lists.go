@@ -68,7 +68,7 @@ func join(input any, arguments value.Arguments) (any, error) {
 	anySafe := value.IsSafe(values[0])
 	for i, item := range items {
 		if !value.IsUndefined(values[1]) {
-			item, err = value.Attribute(item, value.ToString(values[1]))
+			item, err = value.Attribute(item, value.ToString(values[1]), arguments.Sandbox)
 			if err != nil {
 				return nil, err
 			}
@@ -77,17 +77,26 @@ func join(input any, arguments value.Arguments) (any, error) {
 		anySafe = anySafe || value.IsSafe(item)
 	}
 
+	show := value.ToString
+	if anySafe {
+		show = func(item any) string { return string(value.Escape(item)) }
+	}
+	separator := show(values[0])
 	parts := make([]string, len(items))
-	if !anySafe {
-		for i, item := range items {
-			parts[i] = value.ToString(item)
-		}
-		return strings.Join(parts, value.ToString(values[0])), nil
-	}
+	size := len(separator) * max(len(items)-1, 0)
 	for i, item := range items {
-		parts[i] = string(value.Escape(item))
+		parts[i] = show(item)
+		size += len(parts[i])
 	}
-	return escape.SafeString(strings.Join(parts, string(value.Escape(values[0])))), nil
+	// a long separator between many items can be far bigger than both
+	if err := arguments.Sandbox.CheckSize(size); err != nil {
+		return nil, err
+	}
+	text := strings.Join(parts, separator)
+	if anySafe {
+		return escape.SafeString(text), nil
+	}
+	return text, nil
 }
 
 // reverse turns a string or list around.
@@ -132,7 +141,7 @@ func sortFilter(input any, arguments value.Arguments) (any, error) {
 	for i, item := range items {
 		key := item
 		if !value.IsUndefined(values[2]) {
-			key, err = value.Attribute(item, value.ToString(values[2]))
+			key, err = value.Attribute(item, value.ToString(values[2]), arguments.Sandbox)
 			if err != nil {
 				return nil, err
 			}

@@ -32,6 +32,10 @@ var reservedWords = []string{"and", "or", "not", "in", "is", "if", "else"}
 
 // parseExpression reads a full expression, including "a if b else c".
 func (p *parser) parseExpression() (tree.Expression, error) {
+	defer func() { p.depth-- }()
+	if err := p.goDeeper(); err != nil {
+		return nil, err
+	}
 	value, err := p.parseOr()
 	if err != nil {
 		return nil, err
@@ -66,6 +70,10 @@ func (p *parser) parseAnd() (tree.Expression, error) {
 func (p *parser) parseNot() (tree.Expression, error) {
 	if !p.isWord("not") {
 		return p.parseCompare()
+	}
+	defer func() { p.depth-- }()
+	if err := p.goDeeper(); err != nil {
+		return nil, err
 	}
 	start := p.advance()
 	value, err := p.parseNot()
@@ -229,6 +237,10 @@ func (p *parser) parseSign() (tree.Expression, error) {
 		return p.parseAfterValue(value)
 	}
 
+	defer func() { p.depth-- }()
+	if err := p.goDeeper(); err != nil {
+		return nil, err
+	}
 	start := p.advance()
 	value, err := p.parseSign()
 	if err != nil {

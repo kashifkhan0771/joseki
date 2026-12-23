@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kashifkhan0771/joseki/escape"
+	"github.com/kashifkhan0771/joseki/limits"
 )
 
 // Attribute gets object.name.
@@ -22,7 +23,8 @@ import (
 // Methods with no arguments are called, and their result is returned.
 // Methods that take arguments are returned as functions, so they can be called later.
 // When nothing is found, the result is Undefined.
-func Attribute(object any, name string) (any, error) {
+// When the sandbox does not allow methods, finding one is an error.
+func Attribute(object any, name string, sandbox *limits.Sandbox) (any, error) {
 	original := reflect.ValueOf(object)
 	inner, ok := unwrap(original)
 	if !ok {
@@ -33,19 +35,19 @@ func Attribute(object any, name string) (any, error) {
 	case reflect.Map:
 		return mapValue(inner, name), nil
 	case reflect.Struct:
-		return structValue(original, inner, name)
+		return structValue(original, inner, name, sandbox)
 	}
 
 	// other types can still have methods, like a named slice type
 	for _, candidate := range nameCandidates(name) {
 		if method, found := findMethod(original, candidate); found {
-			return useMethod(method)
+			return useMethod(method, candidate, sandbox)
 		}
 	}
 	return Undefined{Name: name}, nil
 }
 
-func structValue(original, inner reflect.Value, name string) (any, error) {
+func structValue(original, inner reflect.Value, name string, sandbox *limits.Sandbox) (any, error) {
 	structType := inner.Type()
 
 	// 1. a field with the tag joseki:"name"
@@ -61,7 +63,7 @@ func structValue(original, inner reflect.Value, name string) (any, error) {
 			return fieldValue(inner, field), nil
 		}
 		if method, found := findMethod(original, candidate); found {
-			return useMethod(method)
+			return useMethod(method, candidate, sandbox)
 		}
 	}
 	return Undefined{Name: name}, nil
@@ -79,7 +81,10 @@ func fieldValue(inner reflect.Value, field reflect.StructField) any {
 
 // useMethod calls a method that takes no arguments.
 // A method that needs arguments is returned as a function instead.
-func useMethod(method reflect.Value) (any, error) {
+func useMethod(method reflect.Value, name string, sandbox *limits.Sandbox) (any, error) {
+	if err := sandbox.CheckMethod(name); err != nil {
+		return nil, err
+	}
 	if method.Type().NumIn() == 0 {
 		return Call(method, nil)
 	}
@@ -135,7 +140,7 @@ func nameCandidates(name string) []string {
 // Lists and strings take a whole number; a negative one counts from the end.
 // Maps take a key of their key type. A string key on a struct works like Attribute.
 // Anything not found is Undefined.
-func Index(object, key any) (any, error) {
+func Index(object, key any, sandbox *limits.Sandbox) (any, error) {
 	inner, ok := unwrap(reflect.ValueOf(object))
 	if !ok {
 		return Undefined{Name: ToString(key)}, nil
@@ -179,7 +184,7 @@ func Index(object, key any) (any, error) {
 
 	// a string key works like an attribute: user["name"] is user.name
 	if name, isString := String(key); isString {
-		return Attribute(object, name)
+		return Attribute(object, name, sandbox)
 	}
 	return Undefined{Name: ToString(key)}, nil
 }

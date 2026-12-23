@@ -101,6 +101,9 @@ func (r *renderer) renderBlock(at *tree.Block, versions []*blockVersion) error {
 	if version.active {
 		return r.errorAt(at, fmt.Errorf("block %q is inside itself", at.Name))
 	}
+	if err := r.countIterations(1); err != nil {
+		return r.errorAt(at, err)
+	}
 
 	savedFile, savedScopes, savedEscaping := r.file, r.scopes, r.escaping
 	r.file, r.escaping = version.file, r.escapesIn(version.file)
@@ -127,11 +130,10 @@ func (r *renderer) superFunction(block *tree.Block, parents []*blockVersion) fun
 			return nil, fmt.Errorf("super() has nothing to show, no parent template has a block %q", block.Name)
 		}
 
-		savedOut, savedBlocks := r.out, r.blocks
-		var result strings.Builder
-		r.out, r.blocks = &result, blocks
-		err := r.renderBlock(block, parents)
-		r.out, r.blocks = savedOut, savedBlocks
-		return capturedText(result.String(), r.escapesIn(parents[0].file)), err
+		savedBlocks := r.blocks
+		r.blocks = blocks
+		text, err := r.capture(func() error { return r.renderBlock(block, parents) })
+		r.blocks = savedBlocks
+		return capturedText(text, r.escapesIn(parents[0].file)), err
 	}
 }

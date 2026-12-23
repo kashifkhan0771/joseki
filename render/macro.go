@@ -37,6 +37,12 @@ func (r *renderer) makeMacro(node *tree.Macro) macro {
 		if err != nil {
 			return nil, fmt.Errorf("macro %s: %w", node.Name, err)
 		}
+		if err := r.settings.Sandbox.CheckDepth(r.macroDepth+1, "macro calls"); err != nil {
+			return nil, fmt.Errorf("macro %s: %w", node.Name, err)
+		}
+		if err := r.countIterations(1); err != nil {
+			return nil, fmt.Errorf("macro %s: %w", node.Name, err)
+		}
 		if r.macroDepth >= maxMacroDepth {
 			return nil, fmt.Errorf("macro %s: more than %d macro calls inside each other", node.Name, maxMacroDepth)
 		}
@@ -45,23 +51,23 @@ func (r *renderer) makeMacro(node *tree.Macro) macro {
 			return nil, err
 		}
 
-		savedOut, savedFile, savedData, savedScopes, savedEscaping := r.out, r.file, r.data, r.scopes, r.escaping
-		var result strings.Builder
-		r.out, r.file, r.data = &result, file, data
+		savedFile, savedData, savedScopes, savedEscaping := r.file, r.data, r.scopes, r.escaping
+		r.file, r.data = file, data
 		r.scopes = append(scopes, map[string]any{})
 		// escape when the macro's own file asks for it, or the caller does
 		escaped := escaping || r.escaping
 		r.escaping = escaped
 		r.macroDepth++
 
+		var text string
 		err = r.setParameters(node.Parameters, given)
 		if err == nil {
-			err = r.renderNodes(node.Body)
+			text, err = r.capture(func() error { return r.renderNodes(node.Body) })
 		}
 
 		r.macroDepth--
-		r.out, r.file, r.data, r.scopes, r.escaping = savedOut, savedFile, savedData, savedScopes, savedEscaping
-		return capturedText(result.String(), escaped), err
+		r.file, r.data, r.scopes, r.escaping = savedFile, savedData, savedScopes, savedEscaping
+		return capturedText(text, escaped), err
 	}
 }
 
@@ -118,6 +124,12 @@ func (r *renderer) importNames(tag string, at placed, name tree.Expression) (str
 	if slices.Contains(r.importing, file) {
 		chain := strings.Join(append(r.importing, file), " imports ")
 		return "", nil, r.errorAt(at, fmt.Errorf("import loop: %s", chain))
+	}
+	if err := r.settings.Sandbox.CheckDepth(len(r.importing)+1, "imports"); err != nil {
+		return "", nil, r.errorAt(at, err)
+	}
+	if err := r.countIterations(1); err != nil {
+		return "", nil, r.errorAt(at, err)
 	}
 
 	savedFile, savedData, savedScopes, savedImporting, savedEscaping := r.file, r.data, r.scopes, r.importing, r.escaping

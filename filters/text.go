@@ -94,7 +94,17 @@ func replace(input any, arguments value.Arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return strings.Replace(value.ToString(input), value.ToString(values[0]), value.ToString(values[1]), int(count)), nil
+	text, old, replacement := value.ToString(input), value.ToString(values[0]), value.ToString(values[1])
+
+	// many small swaps for a long text can give a far bigger one
+	swaps := strings.Count(text, old)
+	if count >= 0 {
+		swaps = min(swaps, int(count))
+	}
+	if err := arguments.Sandbox.CheckSize(len(text) + swaps*(len(replacement)-len(old))); err != nil {
+		return nil, err
+	}
+	return strings.Replace(text, old, replacement, int(count)), nil
 }
 
 // truncate cuts long text down to length characters, ending with "...".
@@ -124,7 +134,9 @@ func truncate(input any, arguments value.Arguments) (any, error) {
 	if length < endLength {
 		return nil, fmt.Errorf("length must be at least the length of end (%d)", endLength)
 	}
-	if int64(len(characters)) <= length+leeway {
+	// length+leeway could be too big for a number, so subtract instead
+	extra := int64(len(characters)) - length
+	if extra <= 0 || extra <= leeway {
 		return text, nil
 	}
 

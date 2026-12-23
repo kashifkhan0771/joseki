@@ -6,9 +6,9 @@ Templates are read at run time, so they can come from files, a database or
 user input. The syntax will feel familiar if you know Jinja, Django, Nunjucks
 or Twig. The core has no dependencies outside the Go standard library.
 
-> **Status:** early work. Phase 1 (core rendering) and phase 2 (loaders,
-> includes, inheritance and macros), phase 3 (HTML escaping) and phase 4
-> (error messages and strict mode) are done. Sandboxing is still to come.
+> **Status:** early work. Core rendering, loaders, inheritance, macros, HTML
+> escaping, error messages, strict mode and the sandbox are done. A static
+> checker, a command line tool and Lua extensions are still to come.
 > The API may change.
 
 ## Example
@@ -242,12 +242,49 @@ page, err := env.Get("pages/home.html")
   it names that file. A template that includes itself, directly or through
   others, is an `include loop` error.
 
+### Templates you don't trust
+
+When templates come from users, put limits on them:
+
+```go
+env.SetSandbox(joseki.Sandbox{
+	MaxLoopIterations: 10_000,  // loop rounds in one render, all loops together
+	MaxRecursionDepth: 50,      // macro calls or includes inside each other
+	MaxOutputBytes:    1 << 20, // text written, and each text or list built
+	AllowMethods:      false,   // calling methods on Go values
+})
+
+ctx, cancel := context.WithTimeout(ctx, time.Second)
+defer cancel()
+err := page.Render(ctx, w, data)
+if errors.Is(err, joseki.ErrSandbox) { ... } // stopped by a limit
+```
+
+These are also the defaults: `joseki.Sandbox{}` gives the same limits.
+Macro calls, blocks, includes and imports count as loop rounds too.
+
+What the sandbox does not do:
+
+- **Time:** always pass a `ctx` with a timeout, as above.
+- **Template size:** parsing is not limited. Refuse very big templates before
+  you give them to Joseki. Each variable can be as big as `MaxOutputBytes`, so
+  a big template can also use a lot of memory.
+- **Your data:** a template can read every exported field of the data you pass,
+  and call functions in it. Printing a value still calls its `String` or
+  `Error` method. Pass only what the author of the template may see.
+- **Your code:** functions, filters and tests you add run without limits.
+- **Other templates:** a template can include any name your loader can load.
+- **HTML:** the author of a template can write any HTML, scripts too.
+  Escaping protects the page from the data, not from the template.
+
+A render that is stopped may already have written a part of the page.
+
 ## How Go data is read
 
 - **Structs:** for `user.name`, Joseki looks for a field tagged
   `joseki:"name"`, then a field or method named `name`, then one named `Name`.
   Methods with no arguments are called. Methods with arguments can be called
-  from the template: `{{ user.greet("hi") }}`.
+  from the template: `{{ user.greet("hi") }}`. The sandbox turns methods off.
 - **Maps:** `m.key` and `m["key"]`. Other key types work with `m[1]`.
 - **Lists and strings:** `items[0]`, `items[-1]`, slices, loops, `length`.
 - **True or false:** `nil`, missing values, `false`, zero numbers, and empty
@@ -277,7 +314,8 @@ page, err := env.Get("pages/home.html")
 - A macro argument with a missing value uses its default, the same as one that
   is not given.
 - Importing a name that does not exist is an error.
-- Macro calls can be at most 1000 deep.
+- Macro calls can be at most 1000 deep, and so can tags and brackets inside
+  each other.
 - A `{% block %}` can't be inside a `{% macro %}`.
 - Not supported yet: `{% call %}`, `import ... with context`, tuples, `{% set %}...{% endset %}`, `recursive` loops,
   and test arguments without parentheses (`is divisibleby 3`).

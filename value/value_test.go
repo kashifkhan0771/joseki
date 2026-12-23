@@ -4,7 +4,11 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/kashifkhan0771/joseki/escape"
 )
 
 type inner struct {
@@ -53,7 +57,7 @@ func TestAttribute(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := Attribute(test.object, test.key)
+			got, err := Attribute(test.object, test.key, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +72,7 @@ func TestAttributeMethods(t *testing.T) {
 	someone := person{Name: "Ann"}
 
 	// a method that takes arguments comes back as a function
-	greet, err := Attribute(someone, "greet")
+	greet, err := Attribute(someone, "greet", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +81,7 @@ func TestAttributeMethods(t *testing.T) {
 	}
 
 	// an error from a method comes through
-	if _, err := Attribute(someone, "broken"); err == nil || err.Error() != "broken" {
+	if _, err := Attribute(someone, "broken", nil); err == nil || err.Error() != "broken" {
 		t.Errorf("got %v, want the method's error", err)
 	}
 }
@@ -89,12 +93,12 @@ func TestIndexAndSlice(t *testing.T) {
 		got  func() (any, error)
 		want any
 	}{
-		{"index", func() (any, error) { return Index(list, int64(1)) }, "b"},
-		{"negative index", func() (any, error) { return Index(list, int64(-1)) }, "c"},
-		{"out of range", func() (any, error) { return Index(list, int64(5)) }, Undefined{Name: "5"}},
-		{"string index", func() (any, error) { return Index("héllo", int64(1)) }, "é"},
-		{"map int key", func() (any, error) { return Index(map[int]string{2: "two"}, int64(2)) }, "two"},
-		{"struct by string", func() (any, error) { return Index(person{Name: "Ann"}, "name") }, "Ann"},
+		{"index", func() (any, error) { return Index(list, int64(1), nil) }, "b"},
+		{"negative index", func() (any, error) { return Index(list, int64(-1), nil) }, "c"},
+		{"out of range", func() (any, error) { return Index(list, int64(5), nil) }, Undefined{Name: "5"}},
+		{"string index", func() (any, error) { return Index("héllo", int64(1), nil) }, "é"},
+		{"map int key", func() (any, error) { return Index(map[int]string{2: "two"}, int64(2), nil) }, "two"},
+		{"struct by string", func() (any, error) { return Index(person{Name: "Ann"}, "name", nil) }, "Ann"},
 		{"slice", func() (any, error) { return Slice(list, int64(1), nil) }, []any{"b", "c"}},
 		{"slice negative", func() (any, error) { return Slice(list, nil, int64(-1)) }, []any{"a", "b"}},
 		{"slice out of range", func() (any, error) { return Slice(list, int64(5), int64(9)) }, []any{}},
@@ -257,6 +261,30 @@ func TestBind(t *testing.T) {
 	for _, test := range errorCases {
 		if _, err := test.arguments.Bind("size"); err == nil || err.Error() != test.want {
 			t.Errorf("got %v, want %q", err, test.want)
+		}
+	}
+}
+
+func TestTextSize(t *testing.T) {
+	loop := map[string]any{}
+	loop["self"] = loop
+	person := person{Name: "Ann"}
+
+	// never less than the real text, or a big value could slip through
+	for _, v := range []any{
+		nil, []any{nil, Undefined{Name: "x"}, []any{}, map[string]any{}}, true, 12345, -math.MaxFloat64 / 3, []any{math.MinInt64}, 1.5, "héllo", escape.SafeString("<b>"), []any{"a", []any{"b"}}, []string{"a", "bcd"},
+		map[string]any{"key": "value"}, map[int]string{1: "one"}, person, &person, []any{&person, person},
+		time.Unix(0, 0), []time.Duration{time.Hour}, errors.New("failed"),
+	} {
+		if size, text := TextSize(v, 10_000), ToString(v); size < len(text) || size > 10_000 {
+			t.Errorf("TextSize(%#v) = %d, but the text has %d bytes", v, size, len(text))
+		}
+	}
+
+	// it stops early for a value that is too big, or never ends
+	for _, v := range []any{strings.Repeat("a", 101), make([]int, 1_000_000), loop} {
+		if size := TextSize(v, 100); size <= 100 {
+			t.Errorf("TextSize = %d, want more than 100", size)
 		}
 	}
 }

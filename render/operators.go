@@ -5,12 +5,13 @@ import (
 	"math"
 	"strings"
 
+	"github.com/kashifkhan0771/joseki/limits"
 	"github.com/kashifkhan0771/joseki/value"
 )
 
 // applyOperator works out left operator right, for every operator
 // except "and" and "or", which evaluateBinary handles itself.
-func applyOperator(operator string, left, right any) (any, error) {
+func applyOperator(operator string, left, right any, sandbox *limits.Sandbox) (any, error) {
 	switch operator {
 	case "==":
 		return value.Equal(left, right), nil
@@ -41,7 +42,7 @@ func applyOperator(operator string, left, right any) (any, error) {
 	case "~":
 		return joinText(left, right), nil
 	}
-	return calculate(operator, left, right)
+	return calculate(operator, left, right, sandbox)
 }
 
 // joinText puts two values together as text. If one of them is safe HTML,
@@ -58,8 +59,8 @@ func joinText(left, right any) any {
 // Two whole numbers give a whole number, except "/" which always gives a float,
 // the same as Jinja. "+" also joins two strings or two lists,
 // and "*" repeats a string: "ab" * 2 is "abab".
-func calculate(operator string, left, right any) (any, error) {
-	if result, done, err := joinOrRepeat(operator, left, right); done {
+func calculate(operator string, left, right any, sandbox *limits.Sandbox) (any, error) {
+	if result, done, err := joinOrRepeat(operator, left, right, sandbox); done {
 		return result, err
 	}
 
@@ -79,7 +80,7 @@ func calculate(operator string, left, right any) (any, error) {
 
 // joinOrRepeat handles the string and list cases of + and *.
 // done is false when the values are not strings or lists.
-func joinOrRepeat(operator string, left, right any) (result any, done bool, err error) {
+func joinOrRepeat(operator string, left, right any, sandbox *limits.Sandbox) (result any, done bool, err error) {
 	leftText, leftIsText := value.String(left)
 	rightText, rightIsText := value.String(right)
 
@@ -96,11 +97,11 @@ func joinOrRepeat(operator string, left, right any) (result any, done bool, err 
 
 	case "*":
 		if count, ok := value.Integer(right); ok && leftIsText {
-			result, err := repeat(leftText, count)
+			result, err := repeat(leftText, count, sandbox)
 			return result, true, err
 		}
 		if count, ok := value.Integer(left); ok && rightIsText {
-			result, err := repeat(rightText, count)
+			result, err := repeat(rightText, count, sandbox)
 			return result, true, err
 		}
 	}
@@ -110,12 +111,15 @@ func joinOrRepeat(operator string, left, right any) (result any, done bool, err 
 // repeat repeats text count times. A count below 1 gives empty text.
 // strings.Repeat panics when the result is too big to exist,
 // so we check the size first and return an error instead.
-func repeat(text string, count int64) (string, error) {
+func repeat(text string, count int64, sandbox *limits.Sandbox) (string, error) {
 	if count <= 0 || text == "" {
 		return "", nil
 	}
 	if count > int64(math.MaxInt/len(text)) {
 		return "", fmt.Errorf("repeated string would be too long")
+	}
+	if err := sandbox.CheckSize(len(text) * int(count)); err != nil {
+		return "", err
 	}
 	return strings.Repeat(text, int(count)), nil
 }

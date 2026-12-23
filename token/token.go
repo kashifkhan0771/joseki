@@ -58,12 +58,16 @@ type splitter struct {
 	tokens       []Token
 	lineStarts   []int // byte offset where each line starts
 	trimNextText bool  // last tag ended with "-", so trim spaces at the start of the next text
+
+	// the last place lineAndColumn was asked about
+	lastOffset int
+	lastColumn int
 }
 
 // Split splits the template source into tokens.
 // The last token is always EOF.
 func Split(source string) ([]Token, error) {
-	s := &splitter{source: source, lineStarts: []int{0}}
+	s := &splitter{source: source, lineStarts: []int{0}, lastColumn: 1}
 
 	// remember where each line starts,
 	// so we can turn a byte offset into a line and column later
@@ -350,7 +354,16 @@ func (s *splitter) lineAndColumn(offset int) (line, column int) {
 	// find the line with a quick binary search over the line starts
 	line = sort.Search(len(s.lineStarts), func(i int) bool { return s.lineStarts[i] > offset })
 	lineStart := s.lineStarts[line-1]
-	column = utf8.RuneCountInString(s.source[lineStart:offset]) + 1
+
+	// Offsets mostly go up, so count on from the last one when it is on the
+	// same line. Counting from the start of the line for every token would be
+	// very slow for a template that is one long line.
+	from, column := lineStart, 1
+	if s.lastOffset >= lineStart && s.lastOffset <= offset {
+		from, column = s.lastOffset, s.lastColumn
+	}
+	column += utf8.RuneCountInString(s.source[from:offset])
+	s.lastOffset, s.lastColumn = offset, column
 	return line, column
 }
 

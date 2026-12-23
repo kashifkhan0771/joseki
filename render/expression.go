@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/tree"
 	"github.com/kashifkhan0771/joseki/value"
 )
@@ -39,12 +40,22 @@ func (r *renderer) evaluateInput(input tree.Expression, handlesMissing bool) (an
 // evaluateMaybeMissing works out the value of an expression.
 // The result is Undefined when it is missing, also in strict mode.
 func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error) {
+	r.depth++
+	defer func() { r.depth-- }()
+	if r.depth > maxDepth {
+		return nil, r.errorAt(expression, errTooDeep)
+	}
+
 	switch e := expression.(type) {
 	case *tree.Literal:
 		return e.Value, nil
 
 	case *tree.Variable:
-		return r.lookup(e.Name)
+		result, err := r.lookup(e.Name)
+		if err != nil {
+			return nil, r.errorAt(e, err)
+		}
+		return result, nil
 
 	case *tree.List:
 		items := make([]any, len(e.Items))
@@ -55,7 +66,7 @@ func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error)
 			}
 			items[i] = result
 		}
-		return items, nil
+		return r.checkBuilt(e, items)
 
 	case *tree.Map:
 		result := make(map[string]any, len(e.Entries))
@@ -73,14 +84,14 @@ func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error)
 				return nil, err
 			}
 		}
-		return result, nil
+		return r.checkBuilt(e, result)
 
 	case *tree.Attribute:
 		object, err := r.evaluate(e.Object)
 		if err != nil {
 			return nil, err
 		}
-		result, err := value.Attribute(object, e.Name)
+		result, err := value.Attribute(object, e.Name, r.settings.Sandbox)
 		if err != nil {
 			return nil, r.errorAt(e, err)
 		}
@@ -91,7 +102,7 @@ func (r *renderer) evaluateMaybeMissing(expression tree.Expression) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		result, err := value.Index(object, key)
+		result, err := value.Index(object, key, r.settings.Sandbox)
 		if err != nil {
 			return nil, r.errorAt(e, err)
 		}
@@ -140,7 +151,7 @@ func (r *renderer) lookup(name string) (any, error) {
 		}
 	}
 
-	found, err := value.Attribute(r.data, name)
+	found, err := value.Attribute(r.data, name, r.settings.Sandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +219,9 @@ func (r *renderer) evaluateCall(e *tree.Call) (any, error) {
 			return nil, err
 		}
 		if method, found := value.Method(object, attribute.Name); found {
+			if err := r.settings.Sandbox.CheckMethod(attribute.Name); err != nil {
+				return nil, r.errorAt(attribute, err)
+			}
 			return r.callGo(e, method, arguments)
 		}
 	}
@@ -244,7 +258,7 @@ func (r *renderer) callGo(e *tree.Call, function reflect.Value, arguments value.
 	if err != nil {
 		return nil, r.errorAt(e, err)
 	}
-	return result, nil
+	return r.checkBuiltText(e, result)
 }
 
 func (r *renderer) evaluateFilter(e *tree.Filter) (any, error) {
@@ -265,7 +279,7 @@ func (r *renderer) evaluateFilter(e *tree.Filter) (any, error) {
 	if err != nil {
 		return nil, r.errorAt(e, fmt.Errorf("filter %s: %w", e.Name, err))
 	}
-	return result, nil
+	return r.checkBuiltText(e, result)
 }
 
 func (r *renderer) evaluateTest(e *tree.Test) (any, error) {
@@ -294,7 +308,7 @@ func (r *renderer) evaluateTest(e *tree.Test) (any, error) {
 
 // evaluateArguments works out all values passed in (a, b, name=value).
 func (r *renderer) evaluateArguments(arguments tree.Arguments) (value.Arguments, error) {
-	var result value.Arguments
+	result := value.Arguments{Sandbox: r.settings.Sandbox}
 	for _, argument := range arguments.Positional {
 		found, err := r.evaluate(argument)
 		if err != nil {
@@ -366,9 +380,41 @@ func (r *renderer) evaluateBinary(e *tree.Binary) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := applyOperator(e.Operator, left, right)
+	result, err := applyOperator(e.Operator, left, right, r.settings.Sandbox)
 	if err != nil {
 		return nil, r.errorAt(e, err)
+	}
+	return r.checkBuilt(e, result)
+}
+
+// checkBuilt checks a value the template made itself, like a list or joined
+// text, against the size limit. at is the expression that made it.
+func (r *renderer) checkBuilt(at tree.Expression, built any) (any, error) {
+	if r.settings.Sandbox == nil {
+		return built, nil
+	}
+	// work outside of loops can be slow too, when the values are big
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	switch built.(type) {
+	case string, escape.SafeString, []any, map[string]any:
+	default:
+		return built, nil // a number or bool is always small
+	}
+	size := value.TextSize(built, r.settings.Sandbox.MaxOutputBytes)
+	if err := r.settings.Sandbox.CheckSize(size); err != nil {
+		return nil, r.errorAt(at, err)
+	}
+	return built, nil
+}
+
+// checkBuiltText is checkBuilt for what a filter or function gives back.
+// It checks only text. A list there holds the same items as before, like a
+// sorted list of articles, and it can be big without the template's doing.
+func (r *renderer) checkBuiltText(at tree.Expression, result any) (any, error) {
+	if _, isText := value.String(result); isText {
+		return r.checkBuilt(at, result)
 	}
 	return result, nil
 }

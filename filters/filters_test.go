@@ -2,6 +2,7 @@ package filters
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -41,6 +42,8 @@ func TestFilters(t *testing.T) {
 		{"truncate words", "truncate", "hello big world", arguments(nil, 9, false, "...", 0), "hello..."},
 		{"truncate killwords", "truncate", "hello big world", arguments(nil, 9, true, "...", 0), "hello ..."},
 		{"truncate named", "truncate", "hello big world", arguments(map[string]any{"length": 9, "leeway": 0}), "hello..."},
+		{"truncate huge length", "truncate", "hello", arguments(nil, int64(math.MaxInt64)), "hello"},
+		{"truncate negative leeway", "truncate", "hello", arguments(nil, 50, true, "", -100), "hello"},
 		{"urlencode string", "urlencode", "a b/c&d", arguments(nil), "a%20b/c%26d"},
 		{"urlencode map", "urlencode", map[string]any{"q": "a b", "n": 1}, arguments(nil), "n=1&q=a+b"},
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/kashifkhan0771/joseki/escape"
 	"github.com/kashifkhan0771/joseki/filters"
+	"github.com/kashifkhan0771/joseki/limits"
 	"github.com/kashifkhan0771/joseki/tree"
 	"github.com/kashifkhan0771/joseki/value"
 )
@@ -34,6 +35,9 @@ type Settings struct {
 
 	// Strict makes using a missing value an error.
 	Strict bool
+
+	// Sandbox holds the limits, nil when there are none.
+	Sandbox *limits.Sandbox
 
 	// File is the name of the template being rendered, empty if it has none.
 	// Load gets another template by name, for tags like {% include %} and {% extends %}.
@@ -59,6 +63,14 @@ func Run(ctx context.Context, out io.Writer, template *tree.Template, data any, 
 	}
 	return r.renderTemplate(settings.File, template)
 }
+
+// maxDepth is how many tags and expressions can be inside each other while
+// rendering, with macro calls and includes counted in. It is always on: going
+// too deep uses up the stack, and Go can't recover from that. The whole
+// program would stop. A level takes under 1 KB, and Go allows 1 GB.
+const maxDepth = 50_000
+
+var errTooDeep = errors.New("template goes too deep")
 
 type renderer struct {
 	ctx      context.Context
@@ -93,6 +105,16 @@ type renderer struct {
 
 	// macroDepth is how many macro calls we are inside of.
 	macroDepth int
+
+	// depth is how many tags and expressions we are inside of.
+	depth int
+
+	// iterations is how many loop rounds, macro calls, blocks, includes and
+	// imports were done so far. Only counted for the sandbox.
+	iterations int
+
+	// written is how many bytes went to out so far.
+	written int
 }
 
 func (r *renderer) renderNodes(nodes []tree.Node) error {
@@ -104,11 +126,42 @@ func (r *renderer) renderNodes(nodes []tree.Node) error {
 	return nil
 }
 
+// write writes text to the output. at is the node the text comes from.
+func (r *renderer) write(at tree.Node, text string) error {
+	r.written += len(text)
+	if err := r.settings.Sandbox.CheckOutput(r.written); err != nil {
+		return r.errorAt(at, err)
+	}
+	_, err := io.WriteString(r.out, text)
+	return err
+}
+
+// capture renders something into a string instead of the output.
+func (r *renderer) capture(render func() error) (string, error) {
+	savedOut, savedWritten := r.out, r.written
+	var result strings.Builder
+	r.out, r.written = &result, 0
+	err := render()
+	r.out, r.written = savedOut, savedWritten
+	return result.String(), err
+}
+
+// countIterations adds to the work done so far, and checks the limit.
+func (r *renderer) countIterations(count int) error {
+	r.iterations += count
+	return r.settings.Sandbox.CheckIterations(r.iterations)
+}
+
 func (r *renderer) renderNode(node tree.Node) error {
+	r.depth++
+	defer func() { r.depth-- }()
+	if r.depth > maxDepth {
+		return r.errorAt(node, errTooDeep)
+	}
+
 	switch node := node.(type) {
 	case *tree.Text:
-		_, err := io.WriteString(r.out, node.Value)
-		return err
+		return r.write(node, node.Value)
 
 	case *tree.Print:
 		result, err := r.evaluate(node.Value)
@@ -119,8 +172,7 @@ func (r *renderer) renderNode(node tree.Node) error {
 		if r.escaping {
 			text = string(value.Escape(result))
 		}
-		_, err = io.WriteString(r.out, text)
-		return err
+		return r.write(node, text)
 
 	case *tree.If:
 		// show the body of the first branch whose condition is true
@@ -201,6 +253,11 @@ func (r *renderer) renderFor(node *tree.For) error {
 	items, err := r.evaluate(node.Items)
 	if err != nil {
 		return err
+	}
+	// count before the rounds are collected, that alone can be a lot of work
+	count, _ := value.Length(items)
+	if err := r.countIterations(count); err != nil {
+		return r.errorAt(node.Items, err)
 	}
 	rounds, err := r.loopRounds(node, items)
 	if err != nil {
@@ -284,6 +341,10 @@ func (r *renderer) loopNames(node *tree.For, item any) (map[string]any, error) {
 func (r *renderer) filterRounds(node *tree.For, rounds []loopRound) ([]loopRound, error) {
 	var kept []loopRound
 	for _, round := range rounds {
+		// this is a loop too, so it can also be stopped early
+		if err := r.ctx.Err(); err != nil {
+			return nil, err
+		}
 		r.scopes = append(r.scopes, round.names)
 		condition, err := r.evaluate(node.Filter)
 		r.scopes = r.scopes[:len(r.scopes)-1]
@@ -341,6 +402,16 @@ func (r *renderer) renderInclude(node *tree.Include) error {
 	if slices.Contains(r.files, file) {
 		chain := strings.Join(append(r.files, file), " includes ")
 		return r.errorAt(node, fmt.Errorf("include loop: %s", chain))
+	}
+	depth := len(r.files) + 1
+	if r.settings.File != "" {
+		depth-- // files starts with the page itself, which is not an include
+	}
+	if err := r.settings.Sandbox.CheckDepth(depth, "includes"); err != nil {
+		return r.errorAt(node, err)
+	}
+	if err := r.countIterations(1); err != nil {
+		return r.errorAt(node, err)
 	}
 
 	// with context, the included template sees everything this one sees,
